@@ -7,7 +7,7 @@
 \hypersetup{linkcolor=teal,citecolor=teal,urlcolor=teal,
 pdftitle={FortisWire: A High-Speed VPN Protocol for Linux},
 pdfauthor={Dawid Planeta},pdfsubject={FortisWire VPN protocol: a reproducible comparison with kernel WireGuard. https://vpn.fortisnet.io},
-pdfkeywords={FortisWire, FortisNet, VPN protocol, WireGuard, packet aggregation, authenticated encryption, AEGIS-128L, Linux}}
+pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation, authenticated encryption, AEGIS-128L, Linux}}
 \definecolor{ink}{HTML}{142C40}
 \definecolor{teal}{HTML}{006C67}
 \definecolor{slate}{HTML}{435F73}
@@ -64,17 +64,27 @@ pdfkeywords={FortisWire, FortisNet, VPN protocol, WireGuard, packet aggregation,
 \input{measurements}
 \begin{document}\maketitle
 \pdfbookmark[1]{Abstract and principal findings}{abstract}
+\begingroup\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
 \begin{abstract}
-This paper evaluates \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortiswire}, a virtual private network (VPN) protocol designed for high throughput and low CPU use on Linux, and compares it with WireGuard. The native Linux implementation of WireGuard runs in the kernel, identifies peers by static public keys and protects each packet separately with ChaCha20-Poly1305. The x86-64 FortisNet Node OS build includes the FortisWire driver in its Linux kernel by default. The driver handles one IPv4 UDP packet per record on a restricted local link. The standalone worker can protect up to four queued packets with one authentication tag. Both paths use certificate authentication and time-limited route permissions. AEGIS-128L is the default record cipher for eligible peers that negotiate it. In tests that sent packets in bursts, the standalone worker delivered 2.03 to 3.87 times the median throughput of native Linux WireGuard, and in a separate test at 100 megabits per second it needed an estimated 67.6 percent less CPU time for the same amount of data. Sharing one tag explains part of the gain: in a controlled experiment, allowing four packets per tag instead of one raised throughput by 20.8 percent (geometric mean across four blocks of trials). The speed advantage came with a memory cost. For bursts of 64 mixed-size packets, median throughput was 2.571 versus 0.970 gigabits per second, while median container memory growth was 9.20 versus 0.91 MiB. In a separate ARM64 comparison, kernel FortisWire delivered 3.018 gigabits per second on mixed bursts, versus 2.497 for the standalone worker and 1.624 for kernel WireGuard. Each result is a median of three local trials. These measurements do not predict internet speeds.
-\end{abstract}
+We compare \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortiswire}, a virtual private network (VPN) protocol designed for high throughput and low CPU use, with native Linux WireGuard. WireGuard identifies peers by static public keys and protects each packet with ChaCha20-Poly1305.
+
+FortisNet Node OS includes the FortisWire driver by default in its x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The standalone app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L when eligible peers negotiate it.
+
+In burst tests on LinuxKit, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
+
+For bursts of 64 mixed-size packets, the app delivered 2.571 gigabits per second versus 0.970 for WireGuard. Median container memory grew by 9.20 and 0.91 MiB respectively.
+
+In a separate ARM64 study, FortisWire Kernel delivered 3.018 gigabits per second on mixed bursts, the app 2.497 and WireGuard 1.624. These rates are medians of three local trials. They do not predict internet speeds.
+\end{abstract}\endgroup
 \subsection*{Keywords}
-\noindent Virtual private networks, packet aggregation, authenticated encryption, WireGuard, Linux.
+\noindent FortisNet, FortisWire, virtual private networks, packet aggregation, authenticated encryption, WireGuard, Linux.
 
 \subsection*{Summary of results}
 \noindent\begin{tikzpicture}[x=1cm,y=1cm,font=\sffamily\footnotesize]
 \summarybars
 \end{tikzpicture}
-\par\smallskip{\footnotesize\raggedright\noindent Mixed bursts of 64 packets on ARM64 loopback. Each bar shows the median of three boots. Higher throughput and lower times, CPU use and RAM loss are better. RAM includes setup and caches across the guest. Tables 1 and 2 also report the earlier LinuxKit study.\par}
+\par\smallskip{\footnotesize\raggedright\noindent Each bar shows the median of three ARM64 boots with mixed bursts of 64 packets. The percentages compare FortisWire Kernel with WireGuard on the same workload.\par\smallskip
+\noindent Higher throughput is better. Lower burst time, CPU use and RAM loss are better. RAM includes setup and caches across the guest.\par}
 \section*{Introduction}
 A VPN must protect every packet it carries, and this paper asks how much of that work several packets can share. We study a Linux tunnel that groups packets already waiting for the same destination, compare it with kernel WireGuard, and then change the grouping limit while keeping the rest of each forwarding path fixed. Figure 1 compares throughput across four burst workloads.
 \begin{figure}[htbp]\centering
