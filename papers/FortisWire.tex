@@ -31,9 +31,9 @@ pdfkeywords={FortisWire, FortisNet, VPN protocol, WireGuard, packet aggregation,
 \newcommand{\code}[1]{\mbox{\detokenize{#1}}}
 \newcommand{\cmd}[1]{\texttt{\detokenize{#1}}}
 \newcommand{\blockchainSite}{\href{https://blockchain.fortisnet.io/}{FortisNet Blockchain}}
-\newcommand{\nodeRepo}{FortisNet Node}
-\newcommand{\osRepo}{FortisNet Node OS}
-\newcommand{\vpnRepo}{FortisNet VPN}
+\newcommand{\nodeRepo}{\href{https://github.com/FortisNet/node}{FortisNet Node}}
+\newcommand{\osRepo}{\href{https://github.com/FortisNet/node-os}{FortisNet Node OS}}
+\newcommand{\vpnRepo}{\href{https://github.com/FortisNet/vpn}{FortisNet VPN}}
 \newcommand{\fw}{\textcolor{teal}{\textbf{FW}}}
 \newcommand{\wg}{\textcolor{amber}{\textbf{WG}}}
 \newcommand{\tabstyle}{\small\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{4pt}}
@@ -497,7 +497,7 @@ The size sweep in Section 17 changes the packet limit while holding the AEGIS pa
 \section{Reproducibility}
 Every table and data plot in this paper is generated from archived observations by published scripts. Tables 1--5 and 9 use the 42 observations of the original Linux comparison, and an automated check validates those observations against the summaries and tests the byte equations of Section 9 for each trial. Sections 17--19 report separate experiments on the same host, and Tables 6--8 come from 63 packet trials, 18 session runs and 12 registry timings. A fresh experiment samples a different scheduler and host state, so new trials belong beside these ranges and not inside them. The last page explains how to repeat every check from the source.
 
-We measured revision \code{1ed7eebe60fb} of \nodeRepo{}. That repository holds the replication instructions, trial counters, summary statistics and memory components.
+We measured \href{https://github.com/FortisNet/node/commit/1ed7eebe60fbaf287d2cfc8b269c81a90c94e5eb}{revision \code{1ed7eebe60fb}} of \nodeRepo{}. The \href{https://github.com/FortisNet/fortiswire/tree/main/papers}{FortisWire repository} now holds the replication instructions, trial data and analysis scripts.
 
 Table 10 uses a separate series of 16 observations, in which the four labels $A,B,C,D$ denote DTLS with limits one and four, then direct AEGIS with limits one and four. The run order was $ABDC$, $BCAD$, $CDBA$, $DACB$, and an automated validator checks that order, trial duration, counters, quantiles and record sizes before computing paired ratios.
 
@@ -515,7 +515,8 @@ The research quotations in Sections 21 and 22 refer to the linked editions in th
 \begin{tabularx}{\linewidth}{@{}p{36mm}YY@{}}
 \toprule
 \textbf{Component} & \textbf{Implementation} & \textbf{Boundary}\\\midrule
-\nodeRepo{} & C++ framing, session state, workers and managed gateway & Owns the protocol, the supervisor interface and the experiment.\\
+\href{https://github.com/FortisNet/fortiswire}{FortisWire} & C++ workers, session state and Linux driver & Defines the protocol and hosts the experiments.\\
+\nodeRepo{} & Blockchain services & Earlier revisions contain the original VPN experiments.\\
 \osRepo{} & Kernel configuration, managed service, firewall rules and tests & Supplies TUN, UDP, routing, forwarding and optional address translation.\\
 \vpnRepo{} & Flutter controls and native packet adapters & Android VpnService and Apple Network Extension mediate device traffic.\\
 \bottomrule
