@@ -17,6 +17,7 @@ source = (root / 'FortisWire.tex').read_text()
 title = re.search(r'\\title\{([^}]+)\}', source)[1]
 author = re.search(r'\\author\{([^\\}]+)', source)[1]
 abstract = source.split(r'\begin{abstract}')[1].split(r'\end{abstract}')[0].strip()
+abstract = re.sub(r'\\textbf\{([^{}]+)\}', r'\1', abstract)
 # The arXiv abstract is plain text: a linked, cited name becomes "name (URL)", which arXiv turns into a link.
 abstract = re.sub(r'\\href\{([^}]*)\}\{([^}]*)\}~\\cite\{[^}]*\}', r'\2 (\1)', abstract)
 if not abstract.isascii() or '\\' in abstract or len(abstract) > 1920:

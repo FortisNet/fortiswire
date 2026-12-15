@@ -75,6 +75,15 @@ def native_observations():
     return data, medians
 
 
+def emphasize_kernel(row, control_columns=()):
+    """Preserve the regular weight of workload labels and WireGuard controls."""
+    cells = row.split(" & ")
+    for i, value in enumerate(cells):
+        if i and i not in control_columns and value != "---":
+            cells[i] = r"\kresult{" + value + "}"
+    return " & ".join(cells)
+
+
 def generate():
     raw = read("raw.csv")
     summary = [{k: str(v) for k, v in row.items()} for row in summarize(raw)]
@@ -147,9 +156,12 @@ def generate():
 
         for macro, rows in (("timings", results), ("resources", costs), ("packing", packing),
                             ("factors", factors), ("variation", variation), ("effects", effects)):
+            if kernel:
+                controls = {"timings": (2,4,6), "resources": (2,4,6), "packing": (4,)}
+                rows = [emphasize_kernel(row, controls.get(macro, ())) for row in rows]
             lines += ["\\newcommand{\\" + prefix + macro + "}{%", *(r + r" \\" for r in rows), "}"]
         lines += ["\\newcommand{\\"+prefix+"trialplot}{%", *plot, "}"]
-    lines += [r"\newcommand{\nativesweep}{%", *(r + r" \\" for r in sweep), "}"]
+    lines += [r"\newcommand{\nativesweep}{%", *(emphasize_kernel(r, (1,)) + r" \\" for r in sweep), "}"]
     lines.append(r"\newcommand{\summarybars}{%")
     for index, (field, title, digits) in enumerate(((0,"Throughput (Gb/s)",3),(4,r"Burst p99 ($\mu$s)",2),
                                                     (1,"Busy CPU cores",2),(5,"RAM drop (MiB)",2))):

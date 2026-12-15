@@ -64,7 +64,10 @@ def paper_rows(result):
             (r'64 B p99 ($\mu$s)',2,4,2), ('RAM drop (MiB)',0,5,2)):
         deltas = ['$'+f'{change(result,case,field,ref):+.1f}'+r'\%$'
                   for ref in ('fortiswire', 'wireguard')]
-        yield '&'.join([label]+cells(result,case,field,digits)+deltas)+r'\\'
+        kernel, app, wg = cells(result,case,field,digits)
+        def bold(value):
+            return r'\kresult{' + value + '}'
+        yield '&'.join([label,bold(kernel),app,wg,*map(bold,deltas)])+r'\\'
 
 
 def check_paper(result):

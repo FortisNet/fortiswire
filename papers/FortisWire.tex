@@ -48,12 +48,13 @@ pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation,
 \node[fill=amber,inner sep=2pt] at (#7,#2-.13){};
 \node[anchor=east,font=\sffamily\footnotesize\bfseries] at (8.06,#2){#9$\times$};}
 \definecolor{kernelblue}{HTML}{334E99}
+\newcommand{\kresult}[1]{{\bfseries\boldmath #1}}
 \newcommand{\glance}[8]{%
 \begin{scope}[yshift=#1*1.39cm]
 \fill[black!5,rounded corners=1pt] (0,.18) rectangle (8.25,.54);
 \node[anchor=west,inner xsep=0pt] at (.08,.36){\textbf{#2}};
-\node[anchor=east,inner xsep=0pt] at (8.17,.36){FortisWire Kernel vs WireGuard};
-\foreach \yy/\labeltext/\col/\len/\num in {0/FortisWire Standalone (app)/teal/#3/#4,-.31/FortisWire Kernel/kernelblue/#5/#6,-.62/WireGuard/amber/#7/#8}{
+\node[anchor=east,inner xsep=0pt] at (8.17,.36){FortisWire vs WireGuard};
+\foreach \yy/\labeltext/\col/\len/\num in {0/FortisWire Standalone (app)/teal/#3/#4,-.31/{\textbf{FortisWire Kernel}}/kernelblue/#5/{\kresult{#6}},-.62/WireGuard/amber/#7/#8}{
 \node[anchor=west,inner xsep=0pt] at (.05,\yy){\labeltext};
 \fill[\col,rounded corners=1pt] (3.60,\yy-.075) rectangle (3.60+\len,\yy+.075);
 \node[anchor=east,inner xsep=0pt] at (8.17,\yy){\num};}
@@ -66,9 +67,9 @@ pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation,
 \pdfbookmark[1]{Abstract and principal findings}{abstract}
 \begingroup\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
 \begin{abstract}
-Both implementations of \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortiswire} outperformed native Linux WireGuard on mixed bursts of 64 packets in an ARM64 loopback test. The standalone app delivered 2.497 Gb/s and FortisWire Kernel delivered 3.018 Gb/s, compared with 1.624 Gb/s for WireGuard. That is 53.8 percent more throughput in userspace and 85.9 percent more in the kernel.
+Both implementations of \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortiswire} outperformed native Linux WireGuard on mixed bursts of 64 packets in an ARM64 loopback test. The standalone app delivered 2.497 Gb/s and \textbf{FortisWire Kernel} delivered \textbf{3.018 Gb/s}, compared with 1.624 Gb/s for WireGuard. That is 53.8 percent more throughput in userspace and \textbf{85.9 percent} more in the kernel.
 
-Both paths also used less CPU. The app used 20.2 percent fewer busy cores than WireGuard and the kernel used 37.6 percent fewer. WireGuard had the smallest drop in available guest memory.
+Both paths also used less CPU. The app used 20.2 percent fewer busy cores than WireGuard and the kernel used \textbf{37.6 percent} fewer. WireGuard had the smallest drop in available guest memory.
 
 FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, \href{https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html}{AEGIS-128L}~\cite{aegis} when eligible peers negotiate it.
 
@@ -83,7 +84,7 @@ The reported rates are medians of three local trials per workload. They do not p
 \noindent\begin{tikzpicture}[x=1cm,y=1cm,font=\sffamily\footnotesize]
 \summarybars
 \end{tikzpicture}
-\par\smallskip{\footnotesize\raggedright\noindent \textbf{Both paths moved more data with fewer CPU cores.} The app reached 2.497\,Gb/s and the kernel 3.018\,Gb/s against WireGuard's 1.624\,Gb/s on mixed bursts of 64 packets.\par\smallskip
+\par\smallskip{\footnotesize\raggedright\noindent \textbf{Both paths moved more data with fewer CPU cores.} The app reached 2.497\,Gb/s and the kernel \textbf{3.018\,Gb/s} against WireGuard's 1.624\,Gb/s on mixed bursts of 64 packets.\par\smallskip
 \noindent Each bar shows the median of three ARM64 boots. Percentages use WireGuard as the baseline. Lower times, CPU use and RAM loss are better. RAM includes setup and caches across the guest.\par}
 \section*{Introduction}
 A VPN must protect every packet it carries, and this paper asks how much of that work several packets can share. We study a Linux tunnel that groups packets already waiting for the same destination, compare it with kernel WireGuard, and then change the grouping limit while keeping the rest of each forwarding path fixed. Figure 1 compares throughput across four burst workloads.
@@ -104,7 +105,7 @@ A VPN must protect every packet it carries, and this paper asks how much of that
 \end{tikzpicture}
 
 \captext{Figure 1.}{Circles show FortisWire medians and squares show WireGuard medians. Whiskers span three trials. Each ratio uses the WireGuard control in its own panel. The LinuxKit study included a 16-packet burst. The kernel study measured only 64-packet bursts.}\end{figure}
-\note{For mixed 64-packet bursts, the app delivered $2.571/0.970\approx2.65$ times its LinuxKit control. FortisWire Kernel delivered $3.018/1.624\approx1.86$ times its ARM64 control. Compare the two FortisWire paths directly in the summary, where all three use the same guest configuration.}
+\note{For mixed 64-packet bursts, the app delivered $2.571/0.970\approx2.65$ times its LinuxKit control. \textbf{FortisWire Kernel} delivered \kresult{$3.018/1.624\approx1.86$} times its ARM64 control. Compare the two FortisWire paths directly in the summary, where all three use the same guest configuration.}
 
 \subsection*{Sources of the difference}
 Sharing encryption work helps when several packets fit together, yet FortisWire also led on 1,400-byte packets, where each packet needed its own record. We use byte counts to infer how often packets shared a record, and a separate experiment to measure how much that sharing helped.
@@ -121,7 +122,7 @@ FortisWire introduces no new cipher, and packet aggregation is established pract
 \subsection*{Packets and tunnels}
 When you load a web page, your computer sends and receives small units of data called \emph{packets}. Each Internet Protocol (IP) packet carries addresses that tell computers where it came from and where it should go. A VPN creates a \emph{tunnel} between your device and a server, which protects the original packets while they travel between these two endpoints.
 
-Suppose four packets are ready to go to the same VPN server. WireGuard and FortisWire Kernel protect each packet separately. The FortisWire app can put all four into one \emph{record}, the unit it encrypts and checks for tampering, and send it in a single network message called a UDP datagram.
+Suppose four packets are ready to go to the same VPN server. WireGuard and \textbf{FortisWire Kernel} protect each packet separately. The FortisWire app can put all four into one \emph{record}, the unit it encrypts and checks for tampering, and send it in a single network message called a UDP datagram.
 
 \begin{figure}[htbp]\centering
 \begin{tikzpicture}[x=.57cm,y=.68cm,font=\sffamily\footnotesize,inner xsep=1pt]
@@ -142,7 +143,7 @@ Suppose four packets are ready to go to the same VPN server. WireGuard and Forti
 \node at (14.3,0){tag};
 \end{tikzpicture}
 
-\captext{Figure 2.}{FortisWire Kernel and WireGuard use one tag per packet. The FortisWire app can share a tag. B means bytes. The sketch shows the number of authentication tags, but it omits headers and does not scale the boxes by size.}\end{figure}
+\captext{Figure 2.}{\textbf{FortisWire Kernel} and WireGuard use one tag per packet. The FortisWire app can share a tag. B means bytes. The sketch shows the number of authentication tags, but it omits headers and does not scale the boxes by size.}\end{figure}
 
 A \emph{tag} lets the receiver check that someone with the secret key created the message and that the contents have stayed intact. After verifying the tag, the server still checks that each packet is allowed to take its requested route. Sharing one tag saves work, but if that datagram goes missing, all four packets go missing together.
 
@@ -461,7 +462,7 @@ For WireGuard, the comparable per-packet overhead is 28 outer bytes, 16 transpor
 \draw[fill=mist,draw=teal!60] (\a+2,-.1) rectangle (\a+66,.5);\node at (\a+34,.2){64};}
 \draw[fill=amber!30,draw=amber!70] (301,-.1) rectangle (317,.5);\node at (309,.2){16};
 \node[anchor=west,font=\sffamily\small\bfseries] at (0,-.52){FortisWire Kernel};
-\node[anchor=west,text=slate] at (98,-.52){four datagrams, four tags, $4\times(28+9+2+64+16)=476$ bytes};
+\node[anchor=west,text=slate] at (98,-.52){four datagrams, four tags, $4\times(28+9+2+64+16)=\mathbf{476}$ bytes};
 \foreach \i in {0,1,2,3}{
 \begin{scope}[xshift=\i*3.576cm,yshift=-2.6cm]
 \draw[fill=paper,draw=slate!60] (0,1.2) rectangle (28,1.8);\node at (14,1.5){28};
