@@ -25,3 +25,9 @@ if test "${FW_DIFFERENTIAL:-no}" = yes; then
     "$root/tests/aegis_differential.cpp" lib/libaegis.a $(pkg-config --cflags --libs libsodium) -o differential
   ./differential
 fi
+if test "$(uname -s)" = Linux; then
+  c++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$root/include" -Isrc/src/include \
+    -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY "$root/tests/gateway_negotiation.cpp" \
+    lib/libaegis.a $(pkg-config --cflags --libs openssl) -o gateway-negotiation
+  ./gateway-negotiation </dev/null
+fi

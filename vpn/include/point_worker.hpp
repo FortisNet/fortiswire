@@ -61,6 +61,9 @@ struct Supervisor {
   // Optional second descriptor owned by the embedded controller. A candidate
   // starts on a private datagram socket. Only T can grant it the actual TUN.
   int promoted_adapter = -1;
+#if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
+  int gateway = -1;
+#endif
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -122,6 +125,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   Endpoint ep(credentials, sock, server);
   handshake(ep, sock.fd(), supervisor.input);
   require(ep.authorized_peer(*pinned), "peer pin");
+#if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
+  if (server && internet)
+    require(ep.bind_gateway(supervisor.gateway), "kernel session installation");
+#endif
   auto route = server ? Route{outbound.destination, outbound.source} : outbound;
   Route reverse{route.destination, route.source};
   const auto start = Time::now();
@@ -238,8 +245,12 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
               const auto suite = ep.data_suite();
               if (suite == name(Suite::aes128)) supervisor.notify('A');
               else if (suite == name(Suite::chacha)) supervisor.notify('C');
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+#ifdef FW_AEGIS_MANAGED
+              else if (suite == experimental::data_cipher) supervisor.notify('K');
+#else
               else if (suite == experimental::data_cipher) supervisor.notify('L');
+#endif
 #endif
               else require(false, "unsupported mobile cipher");
             }

@@ -1,6 +1,10 @@
 #pragma once
-// Private test transport, separate from the DTLS handshake cipher.
-#if defined(FW_AEGIS_LONDON) && (!defined(FW_REQUIRE_AEGIS) || defined(FW_AEGIS_LOOPBACK))
+// Managed and isolated test record transports, separate from the DTLS handshake cipher.
+#if defined(FW_AEGIS_MANAGED)
+#if defined(FW_REQUIRE_AEGIS) || defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#error "Managed negotiation cannot share a test profile"
+#endif
+#elif defined(FW_AEGIS_LONDON) && (!defined(FW_REQUIRE_AEGIS) || defined(FW_AEGIS_LOOPBACK))
 #error "Direct staging requires strict mode and a separate binary"
 #elif !defined(FW_AEGIS_LONDON) && !defined(FW_AEGIS_LOOPBACK)
 #error "AEGIS records require an isolated test target"
@@ -10,6 +14,11 @@
 #include "loopback.hpp"
 #include "record.hpp"
 #include <aegis.h>
+#ifdef FW_KERNEL_GATEWAY
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <cstdio>
+#endif
 #include <openssl/ssl.h>
 
 namespace vpn::lab::experimental {
@@ -32,8 +41,13 @@ inline bool hardware_available() {
 
 // Private-use extension. The server echoes only a supported ClientHello offer.
 // Both messages are covered by Finished. No post-handshake capability messages.
+#ifdef FW_AEGIS_MANAGED
+inline constexpr unsigned extension = 0xff72;
+inline constexpr Byte offer_bytes[] = {'F','W','G',1};
+#else
 inline constexpr unsigned extension = 0xff71;
 inline constexpr Byte offer_bytes[] = {'F','W','L',1};
+#endif
 inline int index() {
   static const int slot = SSL_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
   return slot;
@@ -91,11 +105,42 @@ class Records {
   static constexpr Byte marker = 0xe1;
   Records(const Records&) = delete;
   Records& operator=(const Records&) = delete;
-  ~Records() { OPENSSL_cleanse(&keys_, sizeof keys_); }
+  ~Records() {
+#ifdef FW_KERNEL_GATEWAY
+    if (gateway_ >= 0) ::close(gateway_);
+#endif
+    OPENSSL_cleanse(&keys_, sizeof keys_);
+  }
   Records() = default;
+#ifdef FW_KERNEL_GATEWAY
+ private:
+  int gateway_ = -1; // owned per epoch, never shared with a renewal
+  bool sent_packet_ = false, received_packet_ = false;
+ public:
+  bool bind_gateway(int control, int udp) {
+    if (control < 0 || tx_ != &keys_.server || next_ || seen_) return false;
+    struct Request { Direction tx, rx; int32_t fd; uint32_t ms; };
+    static_assert(sizeof(Request) == 72 && max_plain == 1435);
+    Request req{*tx_, *rx_, udp, 240000};
+    // The kernel is now the only sequence owner, even if installation fails.
+    tx_ = rx_ = nullptr;
+    OPENSSL_cleanse(&keys_, sizeof keys_);
+    gateway_ = ioctl(control, _IO('F', 0x72));
+    const int result = gateway_ < 0 ? -1 : ioctl(gateway_, _IOW('F', 0x71, Request), &req);
+    OPENSSL_cleanse(&req, sizeof req);
+    if (result != 0) {
+      if (gateway_ >= 0) ::close(gateway_);
+      gateway_ = -1;
+      return false;
+    }
+    return true;
+  }
+#endif
   bool received() const { return seen_ != 0; }
   bool start(SSL* ssl, fortiswire::Profile profile) {
-#ifdef FW_AEGIS_LONDON
+#ifdef FW_AEGIS_MANAGED
+    constexpr char label[] = "EXPORTER-FortisWire-Gateway-AEGIS-128L-v1";
+#elif defined(FW_AEGIS_LONDON)
     constexpr char label[] = "EXPORTER-FortisWire-London-test-AEGIS-128L-v1";
 #else
     constexpr char label[] = "EXPORTER-FortisWire-loopback-AEGIS-128L-v1";
@@ -127,6 +172,21 @@ class Records {
   }
 #endif
   bool write(int fd, Bytes plain) {
+#ifdef FW_KERNEL_GATEWAY
+    if (gateway_ >= 0) {
+      if (plain.empty() || plain.size() > max_plain) return false;
+      const auto written = ::write(gateway_, plain.data(), plain.size());
+      // UDP backpressure consumes the nonce. Drop only this IP packet, never
+      // retry its sequence or mask a lost control message or expired lease.
+      if (written < 0 && (errno == EAGAIN || errno == ENOBUFS) && plain.front() == 1) return true;
+      if (written != ssize_t(plain.size())) return false;
+      if (!sent_packet_ && plain.front() == 1) {
+        sent_packet_ = true;
+        std::fprintf(stderr, "FortisWire kernel sent IP record\n");
+      }
+      return true;
+    }
+#endif
     if (!tx_ || next_ >= limit || plain.empty() || plain.size() > max_plain) return false;
     std::array<Byte, header + max_plain + tag> wire;
     wire[0] = marker;
@@ -140,6 +200,19 @@ class Records {
     return send(fd, wire.data(), n, 0) == ssize_t(n);
   }
   Bytes read(int fd, std::span<Byte, 16384> out) {
+#ifdef FW_KERNEL_GATEWAY
+    if (gateway_ >= 0) {
+      auto n = ::read(gateway_, out.data(), out.size());
+      if (n < 0 && (errno == EBADMSG || errno == EAGAIN || errno == EINTR)) return {};
+      require(n > 0 && size_t(n) <= max_plain, "kernel receive");
+      seen_ = 1;
+      if (!received_packet_ && out.front() == 1) {
+        received_packet_ = true;
+        std::fprintf(stderr, "FortisWire kernel received IP record\n");
+      }
+      return out.first(size_t(n));
+    }
+#endif
     if (!rx_) return {};
     // Extra byte makes truncated oversized datagrams distinguishable.
     std::array<Byte, header + max_plain + tag + 1> wire;

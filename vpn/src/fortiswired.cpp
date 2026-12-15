@@ -175,8 +175,13 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool interne
         dup2(worker.fd, 0) < 0 || dup2(worker.fd, 1) < 0) _exit(2);
     worker.reset();
     try {
+      Supervisor settings;
+#if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
+      File gateway(open("/dev/fortiswire-gateway", O_RDWR | O_CLOEXEC | O_NOFOLLOW));
+      settings.gateway = gateway.fd;
+#endif
       restrict_worker(tun.fd());
-      transfer(true, udp, tun.fd(), pin != nullptr, pin ? index + 1 : 0, pin, internet);
+      transfer(true, udp, tun.fd(), pin != nullptr, pin ? index + 1 : 0, pin, internet, settings);
       _exit(0);
     } catch (const std::exception& error) {
       std::fprintf(stderr, "Point session ended (%s)\n", error.what());
@@ -303,7 +308,8 @@ int main(int argc, char** argv) {
   try {
 #ifdef FW_AEGIS_LONDON
     require(argc == 5 && std::string_view(argv[1]) == "--exit" &&
-            std::string_view(argv[2]) == "138.68.172.190" && std::string_view(argv[3]) == "41212" &&
+            std::string_view(argv[2]) == "138.68.172.190" &&
+            std::string_view(argv[3]) == "41212" &&
             experimental::hardware_available(), "London qualification only");
     alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
 #endif

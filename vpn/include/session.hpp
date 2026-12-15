@@ -3,7 +3,7 @@
 #if defined(FW_REQUIRE_AEGIS) && !defined(FW_AEGIS_LOOPBACK) && !defined(FW_AEGIS_LONDON)
 #error "Required AEGIS is limited to the isolated test target"
 #endif
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
 #include "aegis_lab.hpp"
 #endif
 #include "cipher_policy.hpp"
@@ -31,6 +31,7 @@ inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca =
 }
 enum class BufferMode { library, compact };
 class Credentials {
+  int factory_; // Borrowed for the lifetime of the dispatcher.
   Suite policy_;
   BufferMode mode_;
   fortiswire::Profile profile_;
@@ -39,7 +40,7 @@ class Credentials {
  public:
   Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact,
               fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem",
-              EVP_PKEY* supplied = nullptr) : policy_(suite), mode_(mode), profile_(profile) {
+              EVP_PKEY* supplied = nullptr, int factory = -1) : factory_(factory), policy_(suite), mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
     require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
@@ -58,16 +59,26 @@ class Credentials {
       require(aes && chacha, "incomplete DTLS cipher policy");
       SSL_CTX_set_options(ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
     }
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+#ifdef FW_AEGIS_MANAGED
+    // Offer only on authenticated internet profiles. A server must have a
+    // privileged gateway device before advertising record processing.
+    if ((profile == fortiswire::Profile::internet || profile == fortiswire::Profile::dual) &&
+        (role == "client" || role.ends_with("/client") || factory_ >= 0)) {
+#endif
     const auto hw = detect_gcm_hardware();
     if (experimental::should_offer(suite, hw, experimental::hardware_available()))
       experimental::configure(ctx);
+#ifdef FW_AEGIS_MANAGED
+    }
+#endif
 #endif
     // Local write cap only. Keep the full receive path for oversize rejection.
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
     verify_peers(ctx, role, ca, supplied);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
+  int factory() const { return factory_; }
   fortiswire::Profile profile() const { return profile_; }
   Suite policy() const { return policy_; }
   BufferMode mode() const { return mode_; }
@@ -113,7 +124,7 @@ class Endpoint {
   Suite policy_;
   BufferMode mode_;
   fortiswire::Profile profile_;
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
   std::unique_ptr<experimental::Records> records_;
 #endif
   bool retired_ = false;
@@ -138,7 +149,8 @@ class Endpoint {
     auto* sa = reinterpret_cast<sockaddr*>(&london);
     require((server ? getsockname(socket.fd(), sa, &length) : getpeername(socket.fd(), sa, &length)) == 0 &&
             length == sizeof london && london.sin_family == AF_INET && london.sin_port == htons(41212) &&
-            london.sin_addr.s_addr == inet_addr("138.68.172.190") && profile_ == fortiswire::Profile::internet,
+            london.sin_addr.s_addr == inet_addr("138.68.172.190") &&
+            profile_ == fortiswire::Profile::internet,
             "unexpected AEGIS staging endpoint");
 #elif defined(FW_AEGIS_LOOPBACK)
     // Fail closed before sending a ClientHello on any externally routed socket.
@@ -174,14 +186,14 @@ class Endpoint {
   }
   // Direct records use send/recv on the socket, bypassing the DTLS BIO.
   bool uses_datagram_bio() const {
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     return !records_;
 #else
     return true;
 #endif
   }
   std::string_view data_suite() const {
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_ && ready()) return experimental::data_cipher;
 #endif
     return negotiated_suite();
@@ -199,7 +211,7 @@ class Endpoint {
       retired_ = true;
       return false;
     }
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
 #ifdef FW_REQUIRE_AEGIS
     if (!experimental::selected(ssl_.get())) {
       retired_ = true;
@@ -236,12 +248,17 @@ class Endpoint {
     retired_ = true;
     return false;
   }
+#ifdef FW_KERNEL_GATEWAY
+  bool bind_gateway(int control) {
+    return ready() && records_ && records_->bind_gateway(control, SSL_get_fd(ssl_.get()));
+  }
+#endif
   uint32_t writes_left() const { return lifetime_.remaining; }
   size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
   bool write(Bytes plain) {
     if (plain.empty() || plain.size() > capacity()) return false;
     ERR_clear_error();
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
       if (!records_->write(SSL_get_fd(ssl_.get()), plain)) { retired_ = true; return false; }
       --lifetime_.remaining;
@@ -261,7 +278,7 @@ class Endpoint {
   Bytes read(std::span<Byte, 16384> scratch) {
     if (!ready()) return {};
     ERR_clear_error();
-#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
       const int fd = SSL_get_fd(ssl_.get());
       // Once the peer has sent an authenticated application record, its
