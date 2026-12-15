@@ -5,15 +5,15 @@ Authors
 Dawid Planeta
 
 Abstract
-We compare FortisWire (https://vpn.fortisnet.io), a virtual private network (VPN) protocol designed for high throughput and low CPU use, with native Linux WireGuard. WireGuard identifies peers by static public keys and protects each packet with ChaCha20-Poly1305.
+Both implementations of FortisWire (https://vpn.fortisnet.io) outperformed native Linux WireGuard on mixed bursts of 64 packets in an ARM64 loopback test. The standalone app delivered 2.497 Gb/s and FortisWire Kernel delivered 3.018 Gb/s, compared with 1.624 Gb/s for WireGuard. That is 53.8 percent more throughput in userspace and 85.9 percent more in the kernel.
 
-FortisNet Node OS includes the FortisWire driver by default in its x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The standalone app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L (https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html) when eligible peers negotiate it.
+Both paths also used less CPU. The app used 20.2 percent fewer busy cores than WireGuard and the kernel used 37.6 percent fewer. WireGuard had the smallest drop in available guest memory.
 
-In burst tests on LinuxKit, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
+FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L (https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html) when eligible peers negotiate it.
 
-For bursts of 64 mixed-size packets, the app delivered 2.571 gigabits per second versus 0.970 for WireGuard. Median container memory grew by 9.20 and 0.91 MiB respectively.
+In separate LinuxKit burst tests, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
 
-In a separate ARM64 study, FortisWire Kernel delivered 3.018 gigabits per second on mixed bursts, the app 2.497 and WireGuard 1.624. These rates are medians of three local trials. They do not predict internet speeds.
+The reported rates are medians of three local trials per workload. They do not predict internet speeds.
 
 Comments
 21 pages, 7 figures, 10 tables. Project page: https://vpn.fortisnet.io
