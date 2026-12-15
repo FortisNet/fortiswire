@@ -1,0 +1,26 @@
+name: Build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and install the portable library
+        run: |
+          cmake -S vpn/fortiswire -B build/core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core
+          ctest --test-dir build/core --output-on-failure
+          cmake --install build/core --prefix "$PWD/build/stage"
+      - name: Test Linux workers with disposable credentials
+        run: make -C vpn -j2 check
+      - name: Verify benchmark calculations and paper
+        run: |
+          python3 -B vpn/tests/compare_report_test.py
+          python3 -B -m unittest discover -s vpn/bench -p 'test*report.py'
+          python3 -B papers/matrix/test_native.py
+          python3 -B papers/verify.py

@@ -1,0 +1,73 @@
+[![FortisNet](assets/fortisnet-lockup-black.svg)](https://fortisnet.io)
+
+> *People and AI agents will work across borders, services and networks.
+> They need a shared foundation for identity, resources, value and
+> verifiable results. FortisNet is building toward that foundation.*
+
+# FortisWire
+
+FortisWire is a VPN protocol for people and AI agents. It carries authenticated IP packets over UDP. This repository contains the portable C++ library, standalone workers, Linux driver and the experiments behind the [research paper](papers/FortisWire.pdf).
+
+[FortisNet Node OS](https://github.com/FortisNet/node-os) builds the driver into its x86-64 VM kernel. [FortisNet VPN](https://github.com/FortisNet/vpn) uses the native protocol code in its Flutter clients. [FortisNet Node](https://github.com/FortisNet/node) runs the blockchain services independently.
+
+[![Build](https://github.com/FortisNet/fortiswire/actions/workflows/build.yml/badge.svg)](https://github.com/FortisNet/fortiswire/actions/workflows/build.yml)
+[![Userspace](https://img.shields.io/badge/userspace-Apache--2.0-blue.svg)](LICENSE)
+[![Linux driver](https://img.shields.io/badge/kernel-GPL--2.0--only-blue.svg)](kernel/driver.c)
+
+![FortisWire](assets/fortiswire.png)
+
+## What you get
+
+| Component | Use it for |
+| --- | --- |
+| [Portable library](vpn/fortiswire) | Encode and validate records through the C ABI or C++20 headers |
+| [Standalone worker](vpn/src/fortiswire.cpp) | Move packets between Linux TUN and UDP, grouping up to four queued packets under one AEGIS-128L tag on eligible peers |
+| [Managed gateway](vpn/point/README.md) | Authenticate devices, enforce time-limited routes and handle roaming in userspace |
+| [Linux driver](kernel) | Protect one IPv4 UDP packet per record on a restricted loopback link using AEGIS-128L |
+| [Research archive](papers/README.md) | Inspect the paper, source data, benchmark methods and verification scripts |
+
+**Development status.** The kernel driver requires AES instructions and a successful cryptographic self-test. It opens no tunnel at boot. Internet routing still uses the userspace gateway. See the [qualification checklist](docs/security/fortiswire-qualification.md) before planning a deployment.
+
+## Performance
+
+On ARM64 Linux loopback, kernel FortisWire delivered **up to 39.5% higher burst throughput** and **44.9% lower median round-trip latency** than standalone FortisWire. The first result used 1,400-byte packets. The second measured one 64-byte packet out and one back.
+
+| Median of three boots | Kernel FortisWire | Standalone FortisWire | Linux WireGuard | Kernel vs standalone FortisWire |
+|---|---:|---:|---:|---:|
+| Mixed bursts, Gbit/s | 3.018 | 2.497 | 1.624 | +20.9% |
+| 64-byte bursts, Gbit/s | 0.372 | 0.348 | 0.182 | +6.8% |
+| 1,400-byte bursts, Gbit/s | 6.092 | 4.368 | 3.881 | +39.5% |
+| Mixed bursts, busy cores | 1.53 | 1.95 | 2.45 | -21.8% |
+| Mixed bursts, cores per Gbit/s | 0.505 | 0.778 | 1.507 | -35.1% |
+| 64-byte round trip, median µs | 39.46 | 71.58 | 70.38 | -44.9% |
+| 64-byte round trip, p99 µs | 60.67 | 109.58 | 107.54 | -44.6% |
+| Mixed bursts, p99 µs | 122.75 | 202.33 | 331.92 | -39.3% |
+| 64-byte bursts, p99 µs | 131.29 | 113.42 | 362.00 | +15.8% |
+| Mixed bursts, available RAM decrease, MiB | 12.08 | 5.85 | 3.69 | +106.6% |
+
+The last column uses unrounded medians. On mixed traffic the kernel moved **20.9% more data per second with 21.8% fewer busy cores**. It avoids copying packets through the app’s TUN interface. Packet grouping also differs, so the test measures both changes together.
+
+Two trade-offs matter. Guest available RAM fell by an extra 6.23 MiB during mixed bursts. For 64-byte bursts, the time to finish 99% of bursts (p99) rose by 15.8%.
+
+The [36-boot comparison](papers/matrix/README.md#native-arm64-three-way-comparison) ran on an Apple M3 Max using hardware virtualisation, four virtual CPUs and 1 GiB of RAM per guest. Both tunnel endpoints ran in one guest. Internet performance and phone battery life require separate measurements.
+
+## Build and test
+
+Run these commands from the repository root with CMake 3.16 or later and a C++20 compiler.
+
+```sh
+cmake -S vpn/fortiswire -B build/core -DCMAKE_BUILD_TYPE=Release
+cmake --build build/core
+ctest --test-dir build/core --output-on-failure
+cmake --install build/core --prefix "$PWD/build/stage"
+```
+
+CMake consumers can use `find_package(FortisWire CONFIG REQUIRED)` and link `FortisWire::fortiswire` with the install prefix on CMAKE_PREFIX_PATH. The portable library supplies record handling. For the Linux workers, use the [lab guide](vpn/README.md). On Linux with GNU Make, OpenSSL 3 development headers and the OpenSSL CLI, run `make -C vpn -j2 check`. To verify the published results, run `python3 -B papers/verify.py`.
+
+## How Node OS uses FortisWire
+
+Keep the fortiswire, node-os and vpn repositories side by side for cross-project tests. The [kernel directory](kernel) is the source of truth. Node OS vendors the five build inputs at a reviewed Git revision and verifies their SHA-256 manifest offline. An OS update can advance the pin without fetching code during kernel compilation. The [gateway service](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire) stays in Node OS.
+
+## Documentation
+
+[Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

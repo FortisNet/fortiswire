@@ -1,0 +1,7 @@
+FortisWire
+Copyright 2026 FortisNet contributors.
+Derived from FortisNet Node and FortisNet Node OS.
+
+The userspace code is licensed under Apache-2.0 (LICENSE). Linux driver
+sources in kernel/ are GPL-2.0-only. kernel/upstream.h retains the MIT
+notice and licence from libaegis. See THIRD_PARTY_NOTICES.md.
