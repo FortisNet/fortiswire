@@ -68,7 +68,7 @@ pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation,
 \begin{abstract}
 We compare \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortiswire}, a virtual private network (VPN) protocol designed for high throughput and low CPU use, with native Linux WireGuard. WireGuard identifies peers by static public keys and protects each packet with ChaCha20-Poly1305.
 
-FortisNet Node OS includes the FortisWire driver by default in its x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The standalone app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L when eligible peers negotiate it.
+FortisNet Node OS includes the FortisWire driver by default in its x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The standalone app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, \href{https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html}{AEGIS-128L}~\cite{aegis} when eligible peers negotiate it.
 
 In burst tests on LinuxKit, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
 
