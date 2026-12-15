@@ -48,12 +48,12 @@ pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation,
 \node[fill=amber,inner sep=2pt] at (#7,#2-.13){};
 \node[anchor=east,font=\sffamily\footnotesize\bfseries] at (8.06,#2){#9$\times$};}
 \definecolor{kernelblue}{HTML}{334E99}
-\newcommand{\glance}[9]{%
+\newcommand{\glance}[8]{%
 \begin{scope}[yshift=#1*1.39cm]
 \fill[black!5,rounded corners=1pt] (0,.18) rectangle (8.25,.54);
 \node[anchor=west,inner xsep=0pt] at (.08,.36){\textbf{#2}};
-\node[anchor=east,inner xsep=0pt] at (8.17,.36){FortisWire Kernel vs WireGuard \textbf{#3}};
-\foreach \yy/\labeltext/\col/\len/\num in {0/FortisWire Standalone (app)/teal/#4/#5,-.31/FortisWire Kernel/kernelblue/#6/#7,-.62/WireGuard/amber/#8/#9}{
+\node[anchor=east,inner xsep=0pt] at (8.17,.36){FortisWire Kernel vs WireGuard};
+\foreach \yy/\labeltext/\col/\len/\num in {0/FortisWire Standalone (app)/teal/#3/#4,-.31/FortisWire Kernel/kernelblue/#5/#6,-.62/WireGuard/amber/#7/#8}{
 \node[anchor=west,inner xsep=0pt] at (.05,\yy){\labeltext};
 \fill[\col,rounded corners=1pt] (3.60,\yy-.075) rectangle (3.60+\len,\yy+.075);
 \node[anchor=east,inner xsep=0pt] at (8.17,\yy){\num};}

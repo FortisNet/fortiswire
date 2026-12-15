@@ -154,11 +154,10 @@ def generate():
     for index, (field, title, digits) in enumerate(((0,"Throughput (Gb/s)",3),(4,r"Burst p99 ($\mu$s)",2),
                                                     (1,"Busy CPU cores",2),(5,"RAM drop (MiB)",2))):
         values = [medians[("burst",0,64),mode][field] for mode in ("fortiswire","kernel","wireguard")]
-        delta = 100*(values[1]/values[2]-1)
-        args = [str(3-index),title,f"{delta:+.1f}\\%"]
+        args = [str(3-index),title]
         for i, value in enumerate(values):
             label = f"{value:.{digits}f}"
-            if i == 0:
+            if i < 2:
                 label += f" ({100*(value/values[2]-1):+.1f}\\%)"
             args.extend([f"{2.45*value/max(values):.4f}", label])
         lines.append(r"\glance"+''.join("{"+v+"}" for v in args))
