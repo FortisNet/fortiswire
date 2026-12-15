@@ -32,22 +32,24 @@ FortisWire is a VPN protocol for people and AI agents. It carries authenticated 
 
 On ARM64 Linux loopback, kernel FortisWire delivered **up to 39.5% higher burst throughput** and **44.9% lower median round-trip latency** than standalone FortisWire. The first result used 1,400-byte packets. The second measured one 64-byte packet out and one back.
 
-| Median of three boots | Kernel FortisWire | Standalone FortisWire | Linux WireGuard | Kernel vs standalone FortisWire |
-|---|---:|---:|---:|---:|
-| Mixed bursts, Gbit/s | 3.018 | 2.497 | 1.624 | +20.9% |
-| 64-byte bursts, Gbit/s | 0.372 | 0.348 | 0.182 | +6.8% |
-| 1,400-byte bursts, Gbit/s | 6.092 | 4.368 | 3.881 | +39.5% |
-| Mixed bursts, busy cores | 1.53 | 1.95 | 2.45 | -21.8% |
-| Mixed bursts, cores per Gbit/s | 0.505 | 0.778 | 1.507 | -35.1% |
-| 64-byte round trip, median µs | 39.46 | 71.58 | 70.38 | -44.9% |
-| 64-byte round trip, p99 µs | 60.67 | 109.58 | 107.54 | -44.6% |
-| Mixed bursts, p99 µs | 122.75 | 202.33 | 331.92 | -39.3% |
-| 64-byte bursts, p99 µs | 131.29 | 113.42 | 362.00 | +15.8% |
-| Mixed bursts, available RAM decrease, MiB | 12.08 | 5.85 | 3.69 | +106.6% |
+| Median of three boots | Kernel FortisWire | Standalone FortisWire | Linux WireGuard | Kernel vs standalone FortisWire | Kernel FortisWire vs Linux WireGuard |
+|---|---:|---:|---:|---:|---:|
+| Mixed bursts, Gbit/s | 3.018 | 2.497 | 1.624 | +20.9% | +85.9% |
+| 64-byte bursts, Gbit/s | 0.372 | 0.348 | 0.182 | +6.8% | +104.0% |
+| 1,400-byte bursts, Gbit/s | 6.092 | 4.368 | 3.881 | +39.5% | +57.0% |
+| Mixed bursts, busy cores | 1.53 | 1.95 | 2.45 | -21.8% | -37.6% |
+| Mixed bursts, cores per Gbit/s | 0.505 | 0.778 | 1.507 | -35.1% | -66.5% |
+| 64-byte round trip, median µs | 39.46 | 71.58 | 70.38 | -44.9% | -43.9% |
+| 64-byte round trip, p99 µs | 60.67 | 109.58 | 107.54 | -44.6% | -43.6% |
+| Mixed bursts, p99 µs | 122.75 | 202.33 | 331.92 | -39.3% | -63.0% |
+| 64-byte bursts, p99 µs | 131.29 | 113.42 | 362.00 | +15.8% | -63.7% |
+| Mixed bursts, available RAM decrease, MiB | 12.08 | 5.85 | 3.69 | +106.6% | +227.6% |
 
-The last column uses unrounded medians. On mixed traffic the kernel moved **20.9% more data per second with 21.8% fewer busy cores**. It avoids copying packets through the app’s TUN interface. Packet grouping also differs, so the test measures both changes together.
+Both comparison columns use unrounded medians. Positive values mean more throughput, CPU use, latency or RAM consumed, depending on the row. Lower values are better for every metric except throughput.
 
-Two trade-offs matter. Guest available RAM fell by an extra 6.23 MiB during mixed bursts. For 64-byte bursts, the time to finish 99% of bursts (p99) rose by 15.8%.
+**Compared with Linux WireGuard**, kernel FortisWire delivered **85.9% more mixed throughput** while using **37.6% fewer busy cores**. Median round-trip time for a single 64-byte packet fell by **43.9%**. Available guest RAM fell by an extra 8.39 MiB on mixed bursts. This measurement includes setup and caches across the guest.
+
+**Compared with standalone FortisWire**, the kernel moved **20.9% more data per second with 21.8% fewer busy cores** on mixed traffic. It avoids transfers through the app’s TUN interface and uses different packet grouping. Available guest RAM fell by an extra 6.23 MiB. For 64-byte bursts, the time to finish 99% of bursts (p99) rose by 15.8%.
 
 The [36-boot comparison](papers/matrix/README.md#native-arm64-three-way-comparison) ran on an Apple M3 Max using hardware virtualisation, four virtual CPUs and 1 GiB of RAM per guest. Both tunnel endpoints ran in one guest. Internet performance and phone battery life require separate measurements.
 
