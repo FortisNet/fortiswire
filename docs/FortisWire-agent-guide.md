@@ -2,7 +2,9 @@
 
 Use this guide to choose the right code path, preserve its security properties and verify a change. The [protocol manual](FortisWire.md) describes the implementation in detail. The [wire specification](protocol/specification.md), [threat model](security/threat-model.md) and [release checklist](security/fortiswire-qualification.md) cover compatibility, risks and evidence.
 
-**Status on 14 December 2026.** FortisWire is a development VPN. The Android debug app routed selected internet traffic through a dedicated Node OS test gateway using both supported ciphers. The local shared gateway retained a Linux TCP stream through two replacements. Android retained one TCP stream across scheduled refresh on the isolated dual-stack profile. The stock Node OS image starts no FortisWire gateway. Production enrollment, seamless long sessions, general internet routing, physical-device testing and independent review are open.
+**15 December 2026.** The standard Android client and a registered device in a temporary London guest passed three HTTPS exit checks with bidirectional [kernel gateway](../kernel/README.md#internet-gateway) records. Clients negotiate this path by default with capable managed gateways. The host still runs the previous kernel. This test covers IPv4 in an emulator. It does not qualify production or physical devices.
+
+**Earlier status on 14 December 2026.** FortisWire is a development VPN. The Android debug app routed selected internet traffic through a dedicated Node OS test gateway using both supported ciphers. The local shared gateway retained a Linux TCP stream through two replacements. Android retained one TCP stream across scheduled refresh on the isolated dual-stack profile. The stock Node OS image starts no FortisWire gateway. Production enrollment, seamless long sessions, general internet routing, physical-device testing and independent review are open.
 
 **Two distinctions matter on nearly every task.**
 

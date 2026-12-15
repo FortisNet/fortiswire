@@ -71,7 +71,7 @@ struct Association {
 
   // Return true once per association, after both grants. No data is
   // delivered to the packet adapter during admission.
-  bool advance(short events, const PeerCertificate& pin, Scratch& buf, int tun, bool internet) {
+  bool advance(short events, const PeerCertificate& pin, Scratch& buf, int tun, bool internet, [[maybe_unused]] int factory = -1) {
     auto now = Time::now();
     require(!(events & (POLLERR | POLLNVAL | POLLHUP)), "UDP lost");
     if (!state) {
@@ -84,6 +84,10 @@ struct Association {
         return false;
       }
       require(ep.authorized_peer(pin), "peer pin");
+#ifdef FW_KERNEL_GATEWAY
+      if (ep.data_suite() == experimental::data_cipher)
+        require(ep.bind_gateway(factory), "gateway key installation");
+#endif
       state.emplace(true, now);
       control(now);
       return false;
@@ -233,7 +237,7 @@ struct GatewaySlot {
     }
     if (candidate && (f[3].revents || candidate->wake <= Time::now())) {
       try {
-        if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet)) {
+        if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet, keys.factory())) {
           require(admitted(i), "revoked");
           if (tun) {
             promote();
@@ -278,9 +282,18 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
 void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   const bool internet = devices.front().internet;
   if (!registry::managed) restrict_worker(devices.front().udp->fd());
+  int factory = -1;
+#if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_MANAGED)
+  std::optional<File> gateway;
+  if (internet && registry::managed && experimental::hardware_available()) {
+    int fd = open("/dev/fortiswire-gateway", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0) factory = gateway.emplace(fd).fd;
+    else require(errno == ENOENT, "kernel gateway unavailable");
+  }
+#endif
   Credentials keys("server", device_suites(), BufferMode::compact,
                    internet && dual_stack() ? fortiswire::Profile::dual :
-                   internet ? fortiswire::Profile::internet : fortiswire::Profile::pool);
+                   internet ? fortiswire::Profile::internet : fortiswire::Profile::pool, "ca.pem", nullptr, factory);
   if (registry::managed) {
     // Load the server key before giving up filesystem and network privileges.
     require(!setgroups(0, nullptr) && !setgid(65533) && !setuid(65533) &&

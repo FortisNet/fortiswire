@@ -58,6 +58,48 @@ inline void test(bool kernel) {
   };
   require(up("lo", true), "loopback");
   Credentials c("client", device_suites()), s("server", device_suites());
+#ifdef FW_KERNEL_GATEWAY
+  if (kernel) {
+    Pair gw(c,s);
+    File control(open("/dev/fortiswire-gateway", O_RDWR | O_CLOEXEC));
+    require(gw.establish() && gw.server.authorized_peer(PeerCertificate("client.pem")) &&
+            gw.server.bind_gateway(control.fd) && !gw.server.bind_gateway(control.fd),
+            "authenticated one-time gateway handoff");
+    std::array<Byte, 16384> scratch{};
+    std::array<Byte, 1500> wire{};
+    require(::write(control.fd, wire.data(), max_plain+1) == -1 && errno == EMSGSIZE,
+            "oversize gateway send");
+    require(::read(control.fd, scratch.data(), 1) == -1 && errno == EMSGSIZE,
+            "short destination");
+    for (int size : {1,8,28,64,511,1024,1280}) {
+      std::fill_n(scratch.begin(), size, Byte(size));
+      auto plain = Bytes(scratch).first(size);
+      require(gw.client.write(plain) && gw.link.b.readable(1500), "send to gateway");
+      auto n = recv(gw.link.b.fd(), wire.data(), wire.size(), 0);
+      require(n == size + 21, "AEGIS wire size");
+      auto inject_record = [&] {
+        require(send(gw.link.a.fd(), wire.data(), n, 0) == n && gw.link.b.readable(1500),
+                "gateway record injection");
+        return gw.server.read(scratch);
+      };
+      wire[2] ^= 8;
+      require(inject_record().empty(), "forged jump accepted");
+      wire[2] ^= 8;
+      wire[n-1] ^= 1;
+      require(inject_record().empty(), "bad tag accepted");
+      wire[n-1] ^= 1;
+      auto data = inject_record();
+      require(data.size() == size_t(size) && std::all_of(data.begin(), data.end(),
+              [size](Byte b) { return b == Byte(size); }), "gateway plaintext");
+      require(gw.server.write(data) && gw.link.a.readable(1500), "gateway reply");
+      auto answer = gw.client.read(scratch);
+      require(answer.size() == size_t(size) && std::all_of(answer.begin(), answer.end(),
+              [size](Byte b) { return b == Byte(size); }), "gateway reply plaintext");
+      require(inject_record().empty(), "replay accepted");
+    }
+    std::fprintf(stderr,"FWLAB-GATEWAY-PASS authenticated bidirectional records and replay\n");
+  }
+#endif
   Pair pair(c,s);
   require(pair.establish() && pair.server.data_suite()==experimental::data_cipher,
           "strict DTLS AEGIS negotiation");
@@ -198,6 +240,7 @@ inline int run() {
     if (line.find("fwlab_order=gated")!=std::string::npos) {
       require(access("/dev/net/tun",F_OK)==0,"missing base device tree");
       require(access("/dev/fortiswire",F_OK)<0 && errno==ENOENT,"unexpected control device");
+      require(access("/dev/fortiswire-gateway",F_OK)<0 && errno==ENOENT,"unexpected gateway");
       std::fprintf(stderr,"FWLAB-ABSENT\n");
       reboot(RB_POWER_OFF);
       return 1;

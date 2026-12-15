@@ -44,6 +44,9 @@ $(OUT)/libaegis.a: $(AEGIS_SRC) $(wildcard $(AEGIS_DIR)/src/*/*.h) | $(OUT)
 	mkdir -p $(OUT)/aegis-objects
 	cd $(OUT)/aegis-objects && $(CC) -O3 -I$(abspath $(AEGIS_DIR))/src/include -c $(abspath $(AEGIS_SRC))
 	$(AR) rcs $@ $(OUT)/aegis-objects/*.o
+$(OUT)/fortiswired: $(OUT)/libaegis.a
+$(OUT)/fortiswired: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -I$(AEGIS_DIR)/src/include
+$(OUT)/fortiswired: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/fortiswire: $(OUT)/libaegis.a
 $(OUT)/fortiswire: override CPPFLAGS += -I$(AEGIS_DIR)/src/include
 $(OUT)/fortiswire: override LDLIBS += $(OUT)/libaegis.a
