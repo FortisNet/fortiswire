@@ -14,7 +14,7 @@ FortisWire is a VPN protocol for people and AI agents. It carries authenticated 
 [![Userspace](https://img.shields.io/badge/userspace-Apache--2.0-blue.svg)](LICENSE)
 [![Linux driver](https://img.shields.io/badge/kernel-GPL--2.0--only-blue.svg)](kernel/driver.c)
 
-![FortisWire](assets/readme-banner.png)
+![FortisWire VPN Protocol](assets/readme-banner.png)
 
 ## What you get
 
