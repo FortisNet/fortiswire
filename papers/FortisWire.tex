@@ -94,18 +94,18 @@ A VPN must protect every packet it carries, and this paper asks how much of that
 \node[anchor=east,text=slate] at (-.10,7.62){Size, in flight};
 \node[anchor=west,text=slate] at (0,7.62){Inner IPv4 throughput (Gb/s)};
 \node[anchor=east,text=slate] at (8.06,7.62){Ratio};
-\node[anchor=west,text=teal] at (-1.72,6.96){\textbf{FortisWire Standalone (app)} vs WireGuard};
+\node[anchor=west,text=teal] at (-1.72,6.96){\textbf{FortisWire Standalone (app)} vs WireGuard \enspace (LinuxKit)};
 \trialplot
 \begin{scope}[yshift=-.515cm]
 \fill[white] (-2,2.70) rectangle (8.08,3.24);
-\node[anchor=west,text=kernelblue] at (-1.72,2.97){\textbf{FortisWire Kernel} vs WireGuard};
+\node[anchor=west,text=kernelblue] at (-1.72,2.97){\textbf{FortisWire Kernel} vs WireGuard \enspace (ARM64 guest)};
 \colorlet{teal}{kernelblue}
 \nativetrialplot
 \end{scope}
 \end{tikzpicture}
 
-\captext{Figure 1.}{Circles show FortisWire medians and squares show WireGuard medians. Whiskers span three trials. Each ratio uses the WireGuard control in its own panel. The LinuxKit study included a 16-packet burst. The kernel study measured only 64-packet bursts.}\end{figure}
-\note{For mixed 64-packet bursts, the app delivered $2.571/0.970\approx2.65$ times its LinuxKit control. \textbf{FortisWire Kernel} delivered \kresult{$3.018/1.624\approx1.86$} times its ARM64 control. Compare the two FortisWire paths directly in the summary, where all three use the same guest configuration.}
+\captext{Figure 1.}{Circles show FortisWire medians and squares show WireGuard medians. Whiskers span three trials. Each ratio divides the FortisWire median by the WireGuard median in the same row. The upper and lower panels use different guest configurations.}\end{figure}
+\note{For mixed 64-packet bursts the app reached $2.571/0.970\approx2.65$ times WireGuard on LinuxKit. With the same ARM64 control as the kernel, the app reached $2.497/1.624\approx1.54$ times WireGuard and \textbf{FortisWire Kernel} reached \kresult{$3.018/1.624\approx1.86$} times WireGuard.}
 
 \subsection*{Sources of the difference}
 Sharing encryption work helps when several packets fit together, yet FortisWire also led on 1,400-byte packets, where each packet needed its own record. We use byte counts to infer how often packets shared a record, and a separate experiment to measure how much that sharing helped.
