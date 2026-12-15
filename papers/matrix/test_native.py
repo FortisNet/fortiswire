@@ -8,6 +8,14 @@ import native
 
 
 class NativeResults(unittest.TestCase):
+    def test_distinct_comparison_baselines(self):
+        results = native.read(Path(__file__).with_name('native.csv'))
+        self.assertAlmostEqual(native.change(results, 0, 0), 20.9, places=1)
+        self.assertAlmostEqual(native.change(results, 0, 0, 'wireguard'), 85.9, places=1)
+        self.assertAlmostEqual(native.change(results, 0, 2, 'wireguard'), -66.5, places=1)
+        self.assertGreater(native.change(results, 2, 4), 0)
+        self.assertLess(native.change(results, 2, 4, 'wireguard'), 0)
+
     def test_rejects_invalid_observations(self):
         source = Path(__file__).with_name('native.csv')
         with source.open() as stream:

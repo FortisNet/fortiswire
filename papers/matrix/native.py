@@ -51,19 +51,20 @@ def cells(result, case, field, digits):
     return [fmt(result[CASES[case], mode][field]) for mode in ('kernel','fortiswire','wireguard')]
 
 
-def change(result, case, field):
-    kernel, app = (result[CASES[case], mode][field] for mode in ('kernel','fortiswire'))
-    return 100*(kernel/app-1)
+def change(result, case, field, baseline='fortiswire'):
+    kernel, reference = (result[CASES[case], mode][field] for mode in ('kernel', baseline))
+    return 100*(kernel/reference-1)
 
 
 def paper_rows(result):
     for label, case, field, digits in (
-            ('Mixed (Gbit/s)',0,0,3), ('64 B (Gbit/s)',2,0,3),
-            ('1,400 B (Gbit/s)',3,0,3), ('Mixed busy cores',0,1,2),
-            (r'64 B RTT p50 ($\mu$s)',1,3,2), (r'Mixed p99 ($\mu$s)',0,4,2),
-            (r'64 B burst p99 ($\mu$s)',2,4,2), ('Mixed RAM drop (MiB)',0,5,2)):
-        delta = f'${change(result,case,field):+.1f}'+r'\%$'
-        yield '&'.join([label]+cells(result,case,field,digits)+[delta])+r'\\'
+            ('Mixed (Gb/s)',0,0,3), ('64 B (Gb/s)',2,0,3),
+            ('1,400 B (Gb/s)',3,0,3), ('Mixed cores',0,1,2), ('Cores/(Gb/s)',0,2,3),
+            (r'RTT p50 ($\mu$s)',1,3,2), (r'RTT p99 ($\mu$s)',1,4,2), (r'Mixed p99 ($\mu$s)',0,4,2),
+            (r'64 B p99 ($\mu$s)',2,4,2), ('RAM drop (MiB)',0,5,2)):
+        deltas = ['$'+f'{change(result,case,field,ref):+.1f}'+r'\%$'
+                  for ref in ('fortiswire', 'wireguard')]
+        yield '&'.join([label]+cells(result,case,field,digits)+deltas)+r'\\'
 
 
 def check_paper(result):

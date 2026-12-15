@@ -1,13 +1,13 @@
 
 
 \section{Improvements relative to WireGuard}
-\lead{The supervised FortisWire worker completed bursts sooner, consumed less estimated CPU and sent fewer outer bytes per delivered inner byte, whereas kernel WireGuard had lower measured memory growth in every workload.}
+\lead{Both FortisWire paths completed bursts sooner than their respective WireGuard controls. On ARM64, kernel FortisWire delivered 85.9\% more mixed throughput and reduced p99 burst time by 63.0\%. Guest available RAM fell by an extra 8.39\,MiB.}
 
-\begin{table*}[tp]\phantomsection\label{results}\captext{Table 9.}{FortisWire relative to native WireGuard in the original 42 observations, where rate is a throughput multiplier and percentages give reductions in cycle duration, busy cores and total outer bytes per unit of inner data. The last column gives the additional FortisWire cgroup growth in MiB, and calculations use unrounded medians.}\smallskip
+\begin{table*}[tp]\phantomsection\label{results}\captext{Table 9.}{FortisWire relative to each study’s own WireGuard control, where rate is a throughput multiplier and percentages give reductions in cycle duration, busy cores and total outer bytes per unit of inner data. The last column gives the additional MiB of cgroup growth (app) or loss of guest available RAM (kernel), and calculations use unrounded medians.}\smallskip
 {\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
 \toprule
 \textbf{Size, in flight}&\textbf{Rate}&\textbf{p50}&\textbf{p99}&\textbf{CPU}&\textbf{Bytes}&\textbf{MiB}\\\midrule
-\effects
+\appstudy{7}\effects\kernelstudy{7}\nativeeffects
 \bottomrule\end{tabular*}}\end{table*}
 
 We omit throughput ratios for paced workloads and the round-trip probe. Pacing constrains the offered load, and a single ping-pong primarily measures delay, while coarse CPU ticks limit two estimates. Each p99 refers to a whole burst except in the last row, which covers a request and reply, and neither duration measures a remote application's internet latency.

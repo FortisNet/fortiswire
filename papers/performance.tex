@@ -21,7 +21,7 @@ Substitute $L=B(1+h)$ into $Q$ to obtain $G=Q/(1+h)$ for each path and divide, a
 {\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
 \toprule
 \textbf{Size, in flight}&\textbf{Records saved}&\textbf{Framing $A$}&\textbf{Outer rate $D$}&\textbf{Inner rate $S$}\\\midrule
-\factors
+\appstudy{5}\factors\kernelstudy{5}\nativefactors
 \bottomrule\end{tabular*}}\end{table*}
 
 The speedup therefore equals the saving in packaging per byte times the gain in packaged bytes moved per second. A geometric mean multiplies $n$ ratios and takes the $n$th root, and it is the usual average for ratios, because $2\times$ and $0.5\times$ then average to $1\times$.
@@ -54,14 +54,14 @@ Pair the two throughputs by run index $i$ within a workload, and write $r_i=G_{F
  S_{\min}&=\frac{\min_i G_{F,i}}{\max_i G_{W,i}} .
  \end{aligned}
 \end{equation}
-\begin{table*}[tp]\captext{Table 5.}{Trial-level speed ratios, dispersion and the least favourable observed pairing. FortisWire ran first only in trial 2, and both endpoints and the traffic generator shared the guest.}\smallskip
+\begin{table*}[tp]\captext{Table 5.}{Trial-level speed ratios, dispersion and the least favourable observed pairing. The app ran first only in LinuxKit trial 2. In the ARM64 study the boot order rotated across three implementations.}\smallskip
 {\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
 \toprule
 \textbf{Size, in flight}&$r_1$&$r_2$&$r_3$&$s_z$&$S_{\min}$\\\midrule
-\variation
+\appstudy{6}\variation\kernelstudy{6}\nativevariation
 \bottomrule\end{tabular*}}\end{table*}
 
-For mixed width 64, the first WireGuard trial delivered 0.692 Gb/s, and that low denominator lifts $r_1$ to 3.716. Table 4 includes all three ratios and gives $S_g=2.940$, whereas Figure 1 divides the two sample medians, yielding $2.65\times$. This remains the headline estimate. Even the slowest FortisWire run exceeds the fastest control by a factor of 2.581, although that last comparison bounds this sample only.
+In LinuxKit at mixed width 64, the first WireGuard trial delivered 0.692 Gb/s, and that low denominator lifts $r_1$ to 3.716. Table 4 includes all three ratios and gives $S_g=2.940$, whereas Figure 1 divides the two sample medians, yielding $2.65\times$. For the kernel panel the corresponding ratio of medians is $1.86\times$. Even the slowest FortisWire run exceeds the fastest control by a factor of 2.581, although that last comparison bounds this sample only.
 
 \subsection*{What three wins establish}
 Suppose neither path were really faster, so that each of the three paired differences favoured one path or the other like an independent fair coin, and this assumption is the null hypothesis. Three fair coins show the same face in $2(1/2)^3=0.25$ of cases, one time in four, and even perfect separation would therefore fall short of a two-sided 5\% sign test. In general $n$ unanimous pairs have probability $2(1/2)^n$, which first drops below 0.05 at $n=6$, where it equals 0.031. A replication therefore needs at least six independent pairs before a unanimous result could pass this test. Shared hardware and fixed ordering further limit inference, and neither individual packets nor repeated workloads on the same VM supply independent host replications.

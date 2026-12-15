@@ -8,11 +8,11 @@ We repeated the Linux loopback comparison with a fresh process pair for every ce
 
 Each of the 63 runs began with 192 warm-up bursts, then alternated directions in 64-packet bursts for at least 1.5 seconds, and the generator checked lengths, packet IDs and completion. The mixed series repeats all six sizes in ascending order, and this synthetic mix exercises size changes but does not reproduce real application arrival times or a measured internet traffic distribution.
 
-\begin{table*}[tp]\captext{Table 6.}{Throughput in Gb/s for native WireGuard and the two FortisWire policies, where gain divides the two FortisWire medians. The remaining columns describe $K=4$ alone and give occupancy, thousands of packets/s, burst p99 in microseconds and estimated busy cores per Gb/s.}\smallskip
+\begin{table*}[tp]\captext{Table 6.}{Throughput in Gb/s. Gain compares the app at $K=4$ with $K=1$. The kernel only supports $K=1$. The final columns describe the app at $K=4$ or the kernel at $K=1$ and give occupancy, thousands of packets/s, burst p99 in microseconds and estimated busy cores per Gb/s.}\smallskip
 {\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
 \toprule
 \textbf{Bytes}&\wg&$K=1$&$K=4$&\textbf{Gain}&$\bar k$&\textbf{kpps}&\textbf{p99}&\textbf{CPU/rate}\\\midrule
-\burstsweep
+\appstudy{9}\burstsweep\kernelstudy{9}\nativesweep
 \bottomrule\end{tabular*}}\end{table*}
 
 \subsection*{A predicted breakpoint and two controls}

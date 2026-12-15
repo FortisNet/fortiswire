@@ -4,7 +4,7 @@ Use [FortisWire-arXiv.tar.gz](FortisWire-arXiv.tar.gz) for the [arXiv submission
 
 ## Author review
 
-1. Confirm the byline, contact details and AI disclosure on the last page. Review the claims, proofs, quotations and measurements against the evidence. The [moderation policy](https://info.arxiv.org/help/moderation/index.html) describes author responsibility.
+1. Confirm the byline, contact details and AI disclosure in the availability section. Review the claims, proofs, quotations and measurements against the evidence. The [moderation policy](https://info.arxiv.org/help/moderation/index.html) describes author responsibility.
 2. Review rights to the logo, quoted material and adapted class. The class retains its CC BY-SA 4.0 notice. Select an [article licence](https://info.arxiv.org/help/license/index.html) and accept the [submission agreement](https://info.arxiv.org/help/policies/submission_agreement.html) personally.
 3. Consider depositing the separate research archive in a persistent repository after a redistribution review. If published, add the permanent identifier to the data statement and regenerate both bundles. The upload package deliberately omits experimental data, scripts and binaries.
 

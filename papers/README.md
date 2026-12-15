@@ -1,8 +1,8 @@
 # FortisWire research paper
 
-[Read the 20-page PDF](FortisWire.pdf) · [LaTeX source](FortisWire.tex) · [Numerical exhibits](measurements.tex) · [Analysis code](analyse.py)
+[Read the 21-page PDF](FortisWire.pdf) · [LaTeX source](FortisWire.tex) · [Numerical exhibits](measurements.tex) · [Analysis code](analyse.py)
 
-**FortisWire: A High-Speed VPN Protocol for Linux** compares the standalone AEGIS-128L worker with native kernel WireGuard on one ARM64 LinuxKit VM. Pages 1–2 introduce the four-packet example and the performance charts. Sections 1–10 cover design and measurement. Sections 11–14 present the [proofs](proofs.tex) and [throughput analysis](performance.tex). Sections 15–19 cover [packet processing](architecture.tex) and the [test matrix](matrix/README.md). Sections 20–22 compare [WireGuard implementations and research](wireguard-studies.tex). The [controlled follow-up](crossover.tex) measures the effect of packing. Section 23 covers replication and Sections 24–27 provide the [algorithm audit](algorithm-sources.tex). References, availability notes and the AI disclosure close the paper on pages 19–20.
+**FortisWire: A High-Speed VPN Protocol for Linux** compares FortisWire Standalone (app), FortisWire Kernel and native WireGuard. The summary uses matched ARM64 boots. Figure 1 and Tables 1–6 and 9 separate the LinuxKit app measurements from the ARM64 kernel measurements. Pages 1–2 introduce the four-packet example and the performance charts. Sections 1–10 cover design and measurement. Sections 11–14 present the [proofs](proofs.tex) and [throughput analysis](performance.tex). Sections 15–19 cover [packet processing](architecture.tex) and the [test matrix](matrix/README.md). Sections 20–22 compare [WireGuard implementations and research](wireguard-studies.tex). The [controlled follow-up](crossover.tex) measures the effect of packing. Section 23 covers replication and Sections 24–27 provide the [algorithm audit](algorithm-sources.tex). Pages 19–21 cover sources, disclosures, the matched comparison and how to interpret the ratios.
 
 FortisWire is part of the [FortisNet Blockchain](https://blockchain.fortisnet.io/) ecosystem. [FortisWire](https://github.com/FortisNet/fortiswire) contains the [C++ implementation](../vpn/). [FortisNet Node OS](https://github.com/FortisNet/node-os) includes the FortisWire driver by default in x86-64 VM builds. The kernel path requires AEGIS-128L. The standalone worker prefers it on eligible peers. [FortisNet VPN](https://github.com/FortisNet/vpn) provides the Flutter clients. See the [protocol guide](../docs/FortisWire.md) and [record profile review](../docs/security/aegis-review.md) for scope and release status.
 
@@ -30,6 +30,8 @@ python3 -B papers/verify.py
 ```
 
 The [model checks](check_models.py) compare the replay window with a set, packing with dynamic programming and packet loss with exact moments. They test finite examples of the mathematical models independently of the runtime.
+
+The [36-boot dataset](matrix/native.csv) supplies the summary and the FortisWire Kernel comparisons. Percentage changes use unrounded medians. The kernel panels use their own WireGuard controls. No 16-packet or paced kernel trial was recorded.
 
 The analysis script recomputes [summary statistics](../docs/benchmarks/aegis-memory/median.csv) from [42 observations](../docs/benchmarks/aegis-memory/raw.csv), matches the [memory records](../docs/benchmarks/aegis-memory/memory.csv) by workload, implementation and trial, and tests the byte accounting in section 9. It compares the generated tables, plot inputs and CSV SHA-256 digests with the saved LaTeX fragment. Narrative text and conclusions require separate review.
 
