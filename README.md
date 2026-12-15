@@ -23,10 +23,10 @@ FortisWire is a VPN protocol for people and AI agents. It carries authenticated 
 | [Portable library](vpn/fortiswire) | Encode and validate records through the C ABI or C++20 headers |
 | [Standalone worker](vpn/src/fortiswire.cpp) | Move packets between Linux TUN and UDP, grouping up to four queued packets under one AEGIS-128L tag on eligible peers |
 | [Managed gateway](vpn/point/README.md) | Authenticate devices, enforce time-limited routes and handle roaming in userspace |
-| [Linux driver](kernel) | Protect one IPv4 UDP packet per record on a restricted loopback link using AEGIS-128L |
+| [Linux driver](kernel) | Protect managed gateway UDP records and isolated loopback sessions with AEGIS-128L |
 | [Research archive](papers/README.md) | Inspect the paper, source data, benchmark methods and verification scripts |
 
-**Development status.** The kernel driver requires AES instructions and a successful cryptographic self-test. It opens no tunnel at boot. Internet routing still uses the userspace gateway. See the [qualification checklist](docs/security/fortiswire-qualification.md) before planning a deployment.
+**Development status.** The kernel driver requires AES instructions and a successful cryptographic self-test. It opens no tunnel at boot. The managed gateway negotiates kernel record protection by default with eligible clients. Userspace still handles authentication, route policy and TUN. The loopback results below measure a separate path. See the [qualification checklist](docs/security/fortiswire-qualification.md) before planning a deployment.
 
 ## Performance
 
