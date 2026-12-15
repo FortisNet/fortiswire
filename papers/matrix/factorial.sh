@@ -6,7 +6,7 @@ pin=fb173f3ea32e16c1c93c43035804ba6daf3adc59
 test "$(git -C "$FW_AEGIS_SOURCE" rev-parse HEAD)" = "$pin"
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-git archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn >"$d/lab.tar"
+git -C "${FW_NODE_HISTORY:-../node}" archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn >"$d/lab.tar"
 git -C "$FW_AEGIS_SOURCE" archive "$pin" >"$d/lib.tar"
 cd "$d"
 tar xf lab.tar

@@ -44,7 +44,7 @@ The [driver](../../../vpn/point/memory_check.py) starts two fresh workers with d
 
 Each value is the median of six trials per build with alternating order. Pair time includes both adapter sends and both receives. It is not an internet round trip. CPU counts user and system time of both children from startup through cleanup, including authentication and warm-up. The Python driver is excluded from CPU. Stack RSS comes from the stack mapping in /proc/PID/smaps after traffic. The lab uses neither TUN nor public traffic for these measurements.
 
-From the node repository with the [offline builder](../../../vpn/README.md), the verified OpenSSL archive, baseline Git history and Python 3.10 or later, run on native Linux ARM64. Choose an available CPU index or omit POINT_TEST_CPU for normal scheduling alone. The [runner](../../../vpn/point/run-memory.sh) creates fixed-suite variants inside its disposable container. It never installs a binary.
+From the FortisWire repository with the [offline builder](../../../vpn/README.md), the verified OpenSSL archive, the historical Node checkout at `../node` or `FW_NODE_HISTORY` and Python 3.10 or later, run on native Linux ARM64. Choose an available CPU index or omit POINT_TEST_CPU for normal scheduling alone. The [runner](../../../vpn/point/run-memory.sh) creates fixed-suite variants inside its disposable container. It never installs a binary.
 
 ```sh
 POINT_TEST_CPU=2 sh vpn/point/run-memory.sh /tmp/point-new

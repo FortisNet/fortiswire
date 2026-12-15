@@ -16,6 +16,11 @@ jobs:
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure
           cmake --install build/core --prefix "$PWD/build/stage"
+      - name: Compile a separate consumer against the installed CMake package
+        run: |
+          cmake -S vpn/tests/installed -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage"
+          cmake --build build/consumer
+          ctest --test-dir build/consumer --output-on-failure
       - name: Test Linux workers with disposable credentials
         run: make -C vpn -j2 check
       - name: Verify benchmark calculations and paper

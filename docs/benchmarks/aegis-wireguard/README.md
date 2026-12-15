@@ -42,7 +42,7 @@ The two paths differ in batching, scheduling, framing and cryptography. This com
 
 ## Reproduce
 
-Run from the Node repository on an idle AES-capable ARM64 Linux VM or Docker Desktop with kernel WireGuard and TUN. The image build and library checkout need network access. All compilation of the worker and all test traffic use containers with external networking disabled. The native control also checks both WireGuard peer transfer counters.
+Run from the FortisWire repository on an idle AES-capable ARM64 Linux VM or Docker Desktop with kernel WireGuard and TUN. The image build and library checkout need network access. All compilation of the worker and all test traffic use containers with external networking disabled. The native control also checks both WireGuard peer transfer counters.
 
 ```sh
 set -eu

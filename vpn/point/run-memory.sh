@@ -9,7 +9,7 @@ test -s .deps/openssl-3.5.10.tar.gz
 sh scripts/fetch-openssl.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git archive fd6fce5 vpn > "$tmp/base.tar"
+git -C "${FW_NODE_HISTORY:-../node}" archive fd6fce59a5c0d120e8c957ac49d4f96eab754f51 vpn > "$tmp/base.tar"
 script="$PWD/vpn/tests/credentials.sh"
 (cd "$tmp" && sh "$script")
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \

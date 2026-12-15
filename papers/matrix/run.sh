@@ -5,7 +5,7 @@ set -eu
 export BUILDER=fortiswire-compare:local NODE_OS=fortiswire-compare:local
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-git archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn > "$d/src.tar"
+git -C "${FW_NODE_HISTORY:-../node}" archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn > "$d/src.tar"
 tar xf "$d/src.tar" -C "$d"
 cd "$d/vpn"
 python3 - <<'PY'

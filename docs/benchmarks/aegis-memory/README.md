@@ -52,7 +52,7 @@ The two paths differ in batching, scheduling, framing and cryptography. This com
 
 ## Reproduce
 
-Run from the Node repository on an idle AES-capable ARM64 Linux VM or Docker Desktop with kernel WireGuard and TUN. The image build and library checkout need network access. All compilation of the worker and all test traffic use containers with external networking disabled. The native control also checks both WireGuard peer transfer counters.
+Run from the FortisWire repository on an idle AES-capable ARM64 Linux VM or Docker Desktop with kernel WireGuard and TUN. The image build and library checkout need network access. All compilation of the worker and all test traffic use containers with external networking disabled. The native control also checks both WireGuard peer transfer counters.
 
 ```sh
 set -eu
@@ -61,13 +61,7 @@ docker build -t fortiswire-compare:local - < vpn/bench/Dockerfile.compare
 git clone --depth 1 --branch 0.9.1 https://github.com/aegis-aead/libaegis.git "$work/src"
 export BUILDER=fortiswire-compare:local NODE_OS=fortiswire-compare:local
 export FW_AEGIS_SOURCE="$work/src"
-FW_**The worker binary shrank, but this run showed no measurable RAM savings.** The [previous run](../aegis-wireguard/README.md) recorded a median 9.03 MiB cgroup increase for mixed × 64 (8.98–9.51 MiB). The repeat measured 9.20 MiB (9.03–9.32 MiB). The ranges overlap. The previous and current throughput ranges overlap as well.
-
-The [component samples](memory.csv) use cgroup v2 `memory.stat` before tunnel setup and after each workload. Across both FortisWire endpoints and the generator, mixed × 64 median increases were 2.71 MiB anonymous, 5.40 MiB file cache and 0.30 MiB kernel memory. The kernel updates these counters separately from `memory.current`, so their sum can differ from the total. File-backed pages are potentially reclaimable. This measurement cannot establish how much RAM one more user consumes.
-
-Stripping the static benchmark worker and discarding unused sections reduced the file from 20,762,512 to 5,861,264 bytes (72%). The release build already stripped symbols. The direct-record path now skips the DTLS segmentation filter, which otherwise reserves up to 47,104 bytes for transmit and 65,536 for receive per worker. These are upper bounds on allocation, not measured resident pages. AEGIS uses direct datagram reads, which cannot split coalesced datagrams. The DTLS path keeps its existing acceleration.
-
-For server sizing, separately profile the multi-device [shared gateway](../../../vpn/include/shared_gateway.hpp) at fixed concurrency and traffic levels. The supervised pair here runs two isolated processes._REPORT=1 sh vpn/bench/run-compare.sh > "$work/raw.csv" 2> "$work/profile.log"
+FW_MEMORY_REPORT=1 sh vpn/bench/run-compare.sh > "$work/raw.csv" 2> "$work/profile.log"
 python3 -B vpn/bench/memory_report.py < "$work/profile.log" > "$work/memory.csv"
 python3 -B vpn/bench/compare_report.py < "$work/raw.csv" > "$work/median.csv"
 python3 -B vpn/bench/compare_html.py --aegis < "$work/raw.csv" > "$work/comparison.html"

@@ -4,7 +4,7 @@ These Linux loopback measurements supplement the original benchmark. Do not merg
 
 ## Reproduce
 
-Start in the Node repository. Use an idle, disposable ARM64 Docker VM with cgroup v2, TUN and kernel WireGuard. The host needs Python 3, Git, OpenSSL, Docker and a POSIX shell. The runner extracts Node revision 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa into a temporary directory. It leaves the checkout untouched. Run each test sequentially. The packet test grants NET_ADMIN and TUN access only in the isolated container. Do not point these scripts at a production gateway.
+Start in the FortisWire repository. Use an idle, disposable ARM64 Docker VM with cgroup v2, TUN and kernel WireGuard. The host needs Python 3, Git, OpenSSL, Docker and a POSIX shell. Keep a full [Node history](https://github.com/FortisNet/node) at `../node` or set `FW_NODE_HISTORY` to its absolute path. Only fresh historical runs need this checkout. The runner extracts Node revision 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa into a temporary directory. It leaves the checkout untouched. Run each test sequentially. The packet test grants NET_ADMIN and TUN access only in the isolated container. Do not point these scripts at a production gateway.
 
 ```sh
 set -eu

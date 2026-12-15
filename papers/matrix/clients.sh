@@ -6,7 +6,7 @@ trap 'rm -rf "$d"' EXIT
 pin=fb173f3ea32e16c1c93c43035804ba6daf3adc59
 test "$(git -C "$FW_AEGIS_SOURCE" rev-parse HEAD)" = "$pin"
 git -C "$FW_AEGIS_SOURCE" archive "$pin" >"$d/a.tar"
-git archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn >"$d/v.tar"
+git -C "${FW_NODE_HISTORY:-../node}" archive 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa vpn >"$d/v.tar"
 cd "$d"
 mkdir keys aegis
 tar xf a.tar -C aegis
