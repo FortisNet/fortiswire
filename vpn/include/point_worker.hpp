@@ -77,6 +77,7 @@ struct Supervisor {
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
   int gateway = -1;
 #endif
+  bool rapid_controls = false;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -154,7 +155,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   StandbyCadence cadence;
   PathQuality quality;
   bool fast = false;
-  std::array<Time::time_point, 32> control_sent{};
+  // Cover the full six-second liveness window at eight sends per second.
+  std::array<Time::time_point, 64> control_sent{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
     if (fast)
@@ -203,7 +205,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     }
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + (fast ? 250ms : state.control_interval(now));
+      next = now + (fast ? StandbyCadence::interval(supervisor.rapid_controls) : state.control_interval(now));
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();

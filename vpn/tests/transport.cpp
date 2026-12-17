@@ -183,6 +183,8 @@ void point_tests() {
   }
   path.observe(92, now + 44s);
   require(!path.steady(), "missing heartbeat prevents accelerated decision");
+  static_assert(vpn::point::StandbyCadence::interval(true) == 125ms);
+  static_assert(vpn::point::StandbyCadence::interval(false) == 250ms);
   vpn::point::StandbyCadence cadence;
   require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
   require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&
