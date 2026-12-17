@@ -2,6 +2,7 @@
 #include "session.hpp"
 #include "point_state.hpp"
 #include "point_lease.hpp"
+#include "standby_cadence.hpp"
 #include "fixture.hpp"
 #include <cstdio>
 using namespace vpn;
@@ -154,6 +155,14 @@ void point_tests() {
   using namespace std::chrono_literals;
   using Event = PointState::Event;
   const auto now = Time::now();
+  vpn::point::StandbyCadence cadence;
+  require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
+  require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&
+          !cadence.update(now + 8s, true, 32), "idle boundary");
+  require(cadence.update(now + 9s, true, 33) && cadence.update(now + 16s, true, 34) &&
+          cadence.update(now + 23s, true, 34), "traffic wakes and extends fast mode");
+  require(!cadence.update(now + 24s, false, 35) && cadence.update(now + 35s, true, 35),
+          "disarm and rearm clear stale cadence");
   PointState c(false, now), s(true, now);
   require(!c.grant() && !s.grant() && !c.active(), "premature grant");
   require(c.control_interval(now) == 200ms, "initial grant cadence");

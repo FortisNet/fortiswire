@@ -3,6 +3,7 @@
 // The supervisor passes a nonblocking packet descriptor and controls stdin.
 #include "session.hpp"
 #include "point_state.hpp"
+#include "standby_cadence.hpp"
 #include "point_lease.hpp"
 #include "exit_route.hpp"
 #include <atomic>
@@ -47,7 +48,10 @@ struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
   // Monotonic control progress for local handoff policy. Does not extend a lease.
   std::atomic<int64_t> last_control_ms{0};
-  std::atomic<bool> armed{false};
+  std::atomic<bool> armed{false}, fast{false};
+#ifdef FW_LOOPBACK_TEST
+  std::atomic<bool> fixed_cadence{false};
+#endif
 };
 
 // Embedded clients supply their own control channel and credential directory.
@@ -141,10 +145,12 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   alignas(16) std::array<Byte, 16384> scratch{};
   // Only the owner of a verified spare opts in. A delayed ACK can arrive
   // after the uplink is lost. Remember when its request actually left.
+  StandbyCadence cadence;
+  bool fast = false;
   std::array<Time::time_point, 32> control_sent{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
-    if (supervisor.traffic && supervisor.traffic->armed.load(std::memory_order_relaxed))
+    if (fast)
       control_sent[read16(control, 3) % control_sent.size()] = Time::now();
     if (!pooled) return ep.write(control);
     std::array<Byte, 8> extended{};
@@ -174,9 +180,22 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       supervisor.notify('N');
       if (!supervisor.overlap) return;
     }
+    if (auto* meter = supervisor.traffic; meter && supervisor.mobile && state.active()) {
+      const bool armed = meter->armed.load(std::memory_order_relaxed);
+      const auto bytes = meter->sent.load(std::memory_order_relaxed) +
+                         meter->received.load(std::memory_order_relaxed);
+      bool accelerated = cadence.update(now, armed, bytes);
+#ifdef FW_LOOPBACK_TEST
+      accelerated |= armed && meter->fixed_cadence.load(std::memory_order_relaxed);
+#endif
+      if (accelerated != fast) {
+        fast = accelerated;
+        if (fast) next = now;  // Wake on the first inner packet, not the next timer.
+        meter->fast.store(fast, std::memory_order_relaxed);
+      }
+    }
     if (now >= next) {
       require(send_control(), "control write");
-      const bool fast = supervisor.traffic && supervisor.traffic->armed.load(std::memory_order_relaxed);
       next = now + (fast ? 250ms : state.control_interval(now));
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
@@ -242,7 +261,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         const auto event = state.observe(data, now);
         if (supervisor.traffic && state.active() && event != Event::stop && state.last_ack() == now) {
           auto progress = now;
-          if (supervisor.traffic->armed.load(std::memory_order_relaxed)) {
+          if (fast) {
             auto sent = control_sent[read16(data, 5) % control_sent.size()];
             if (sent != Time::time_point{} && now - sent < 6s) progress = sent;
           }
