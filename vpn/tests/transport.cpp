@@ -172,6 +172,15 @@ void point_tests() {
   require(path.lossPermille() == 969, "large sequence jump and stale sample");
   for (unsigned i = 54; i <= 84; ++i) path.observe(i, now + 5s + std::chrono::seconds(i - 53));
   require(path.lossPermille() == 0, "loss ages out");
+  require(path.steady(), "clean window recovers steady state");
+  path.observe(85, now + 37s + 41ms);
+  require(!path.steady(), "delay invalidates steady state");
+  for (unsigned i = 86; i <= 90; ++i) {
+    path.observe(i, now + 37s + 41ms + std::chrono::seconds(i - 85));
+    require(path.steady() == (i == 90), "five stable intervals required");
+  }
+  path.observe(92, now + 44s);
+  require(!path.steady(), "missing heartbeat prevents accelerated decision");
   vpn::point::StandbyCadence cadence;
   require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
   require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&

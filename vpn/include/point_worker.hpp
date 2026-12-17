@@ -49,6 +49,9 @@ struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
   // Monotonic control progress for local handoff policy. Does not extend a lease.
   std::atomic<int64_t> last_control_ms{0};
+  // Receipt time advances only when the peer acknowledges a newer control.
+  std::atomic<int64_t> ack_received_ms{0};
+  std::atomic<bool> steady_path{false};
   std::atomic<int> loss_permille{-1}, jitter_ms{-1};
   std::atomic<bool> armed{false}, fast{false};
 #ifdef FW_LOOPBACK_TEST
@@ -265,6 +268,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         const auto event = state.observe(data, now);
         if (established && supervisor.mobile && supervisor.traffic && event != Event::stop) {
           quality.observe(read16(data, 3), now);
+          supervisor.traffic->steady_path.store(quality.steady(), std::memory_order_relaxed);
           supervisor.traffic->loss_permille.store(quality.lossPermille(), std::memory_order_relaxed);
           supervisor.traffic->jitter_ms.store(quality.jitterMs(), std::memory_order_relaxed);
         }
@@ -274,9 +278,12 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
             auto sent = control_sent[read16(data, 5) % control_sent.size()];
             if (sent != Time::time_point{} && now - sent < 6s) progress = sent;
           }
+          supervisor.traffic->ack_received_ms.store(
+              std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(),
+              std::memory_order_relaxed);
           supervisor.traffic->last_control_ms.store(
               std::chrono::duration_cast<std::chrono::milliseconds>(progress.time_since_epoch()).count(),
-              std::memory_order_relaxed);
+              std::memory_order_release);
         }
         switch (event) {
           case Event::configure:
