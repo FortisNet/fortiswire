@@ -24,6 +24,30 @@ class StandbyCadence {
     return 125ms;
   }
 
+  // Android owners and spares share the device's monotonic clock. Bring
+  // ordinary idle sends forward to the same tick, never delay a retry.
+  static constexpr Clock::time_point idle_deadline(Clock::time_point now, bool rapid,
+                                                   std::chrono::milliseconds interval) {
+    using namespace std::chrono_literals;
+    if (!rapid || interval != 1s) return now + interval;
+    return std::chrono::floor<std::chrono::seconds>(now) + 1s;
+  }
+
+  // Only after an advancing ACK of a timestamped control. A stable
+  // gateway samples once per second. Resume at 720, 800, 880, 960 ms
+  // and continue every 125 ms if its next reply fails to arrive.
+  // A 50 ms uplink, 44 ms reply and 124 ms timer phase can put a
+  // healthy advancing ACK 218 ms behind its send during qualification.
+  static constexpr bool skip_early(bool rapid, bool steady, int jitter_ms,
+                                   Clock::duration ack_lag) {
+    using namespace std::chrono_literals;
+    return rapid && steady && jitter_ms >= 0 && jitter_ms <= 10 &&
+           ack_lag >= 0ms && ack_lag <= 220ms;
+  }
+  static constexpr auto resume_delay = std::chrono::milliseconds(720);
+  static constexpr auto sample_gap = std::chrono::milliseconds(80);
+  static constexpr unsigned sample_gaps = 3;
+
   bool update(Clock::time_point now, bool armed, uint64_t bytes) {
     if (armed && (!armed_ || bytes != bytes_)) until_ = now + std::chrono::seconds(8);
     armed_ = armed;

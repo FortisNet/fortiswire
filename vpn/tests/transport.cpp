@@ -190,6 +190,36 @@ void point_tests() {
   static_assert(Cadence::interval(true, 32, 120, 31) == 125ms);
   static_assert(Cadence::interval(false, 0, -1, -1) == 250ms);
   static_assert(Cadence::interval(false, 32, 100, 0) == 250ms);
+  static_assert(Cadence::skip_early(true, true, 10, 220ms));
+  static_assert(!Cadence::skip_early(false, true, 0, 50ms));
+  static_assert(!Cadence::skip_early(true, false, 0, 50ms));
+  static_assert(!Cadence::skip_early(true, true, -1, 50ms));
+  static_assert(!Cadence::skip_early(true, true, 11, 50ms));
+  static_assert(!Cadence::skip_early(true, true, 10, 221ms));
+  const auto tick = std::chrono::floor<std::chrono::seconds>(now);
+  for (int offset = 0; offset < 1000; ++offset) {
+    const auto wake = tick + std::chrono::milliseconds(offset);
+    require(Cadence::idle_deadline(wake, true, 1s) == tick + 1s &&
+            Cadence::idle_deadline(wake, false, 1s) == wake + 1s &&
+            Cadence::idle_deadline(wake, true, 250ms) == wake + 250ms &&
+            Cadence::idle_deadline(wake, true, 200ms) == wake + 200ms,
+            "only ordinary Android sends share a monotonic deadline");
+  }
+  // A steady gateway samples the latest delivered control each second.
+  // Sweep offsets for round trips up to 150 ms and 40 ms early/late ticks.
+  // An ACK must still contain a sufficiently recent send for the 1280 ms
+  // Android deadline even if the following arrival is 40 ms late.
+  for (int rtt = 0; rtt <= 150; ++rtt) {
+    for (int drift = -40; drift <= 40; ++drift) {
+      const auto arrival = 1s + std::chrono::milliseconds(drift);
+      const auto cutoff = arrival - std::chrono::milliseconds(rtt);
+      auto sent = Cadence::resume_delay;
+      for (unsigned i = 0; i < Cadence::sample_gaps && sent + Cadence::sample_gap <= cutoff; ++i)
+        sent += Cadence::sample_gap;
+      require(sent <= cutoff && arrival - sent + 1040ms < 1280ms,
+              "steady ACK deadline after radio batching");
+    }
+  }
   vpn::point::StandbyCadence cadence;
   require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
   require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&

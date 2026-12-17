@@ -155,6 +155,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   StandbyCadence cadence;
   PathQuality quality;
   bool fast = false;
+  unsigned sample_gaps = 0;
   // Cover the full six-second liveness window at twenty sends per second.
   std::array<Time::time_point, 128> control_sent{};
   auto send_control = [&](bool closing = false) {
@@ -199,15 +200,22 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
 #endif
       if (accelerated != fast) {
         fast = accelerated;
+        sample_gaps = 0;
         if (fast) next = now;  // Wake on the first inner packet, not the next timer.
         meter->fast.store(fast, std::memory_order_relaxed);
       }
     }
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + (fast ? StandbyCadence::interval(supervisor.rapid_controls, quality.windowSize(),
-                                                   quality.jitterMs(), quality.lossPermille())
-                         : state.control_interval(now));
+      if (!fast) {
+        next = StandbyCadence::idle_deadline(now, supervisor.rapid_controls, state.control_interval(now));
+      } else if (sample_gaps) {
+        --sample_gaps;
+        next = now + StandbyCadence::sample_gap;
+      } else {
+        next = now + StandbyCadence::interval(supervisor.rapid_controls, quality.windowSize(),
+                                             quality.jitterMs(), quality.lossPermille());
+      }
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
@@ -273,6 +281,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         const auto event = state.observe(data, now);
         if (established && supervisor.mobile && supervisor.traffic && event != Event::stop) {
           quality.observe(read16(data, 3), now);
+          if (!quality.steady()) sample_gaps = 0;
           supervisor.traffic->control_window.store(quality.windowSize(), std::memory_order_relaxed);
           supervisor.traffic->steady_path.store(quality.steady(), std::memory_order_relaxed);
           supervisor.traffic->loss_permille.store(quality.lossPermille(), std::memory_order_relaxed);
@@ -282,7 +291,14 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
           auto progress = now;
           if (fast) {
             auto sent = control_sent[read16(data, 5) % control_sent.size()];
-            if (sent != Time::time_point{} && now - sent < 6s) progress = sent;
+            if (sent != Time::time_point{} && now - sent < 6s) {
+              progress = sent;
+              if (StandbyCadence::skip_early(supervisor.rapid_controls, quality.steady(),
+                                             quality.jitterMs(), now - sent)) {
+                next = now + StandbyCadence::resume_delay;
+                sample_gaps = StandbyCadence::sample_gaps;
+              }
+            }
           }
           supervisor.traffic->ack_received_ms.store(
               std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(),
