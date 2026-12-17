@@ -3,6 +3,7 @@
 // The supervisor passes a nonblocking packet descriptor and controls stdin.
 #include "session.hpp"
 #include "point_state.hpp"
+#include "path_quality.hpp"
 #include "standby_cadence.hpp"
 #include "point_lease.hpp"
 #include "exit_route.hpp"
@@ -48,6 +49,7 @@ struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
   // Monotonic control progress for local handoff policy. Does not extend a lease.
   std::atomic<int64_t> last_control_ms{0};
+  std::atomic<int> loss_permille{-1}, jitter_ms{-1};
   std::atomic<bool> armed{false}, fast{false};
 #ifdef FW_LOOPBACK_TEST
   std::atomic<bool> fixed_cadence{false};
@@ -146,6 +148,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   // Only the owner of a verified spare opts in. A delayed ACK can arrive
   // after the uplink is lost. Remember when its request actually left.
   StandbyCadence cadence;
+  PathQuality quality;
   bool fast = false;
   std::array<Time::time_point, 32> control_sent{};
   auto send_control = [&](bool closing = false) {
@@ -258,7 +261,13 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
                   "invalid assignment");
           data = data.first(7);
         }
+        const bool established = state.active();
         const auto event = state.observe(data, now);
+        if (established && supervisor.mobile && supervisor.traffic && event != Event::stop) {
+          quality.observe(read16(data, 3), now);
+          supervisor.traffic->loss_permille.store(quality.lossPermille(), std::memory_order_relaxed);
+          supervisor.traffic->jitter_ms.store(quality.jitterMs(), std::memory_order_relaxed);
+        }
         if (supervisor.traffic && state.active() && event != Event::stop && state.last_ack() == now) {
           auto progress = now;
           if (fast) {

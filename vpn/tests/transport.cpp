@@ -1,6 +1,7 @@
 #include "exit_route.hpp"
 #include "session.hpp"
 #include "point_state.hpp"
+#include "path_quality.hpp"
 #include "point_lease.hpp"
 #include "standby_cadence.hpp"
 #include "fixture.hpp"
@@ -155,6 +156,22 @@ void point_tests() {
   using namespace std::chrono_literals;
   using Event = PointState::Event;
   const auto now = Time::now();
+  vpn::point::PathQuality path;
+  path.observe(17, now);
+  require(path.lossPermille() == -1 && path.jitterMs() == -1, "no synthetic initial quality");
+  path.observe(18, now + 1100ms);
+  require(path.lossPermille() == 0 && path.jitterMs() == 100, "heartbeat variation");
+  path.observe(20, now + 3s);
+  require(path.lossPermille() == 250 && path.jitterMs() == 100, "gap excluded from jitter");
+  path.observe(19, now + 3100ms);
+  path.observe(19, now + 3300ms);
+  path.observe(21, now + 4s);
+  require(path.lossPermille() == 0 && path.jitterMs() == 88, "late repair and duplicates");
+  path.observe(53, now + 5s);
+  path.observe(21, now + 5s);
+  require(path.lossPermille() == 969, "large sequence jump and stale sample");
+  for (unsigned i = 54; i <= 84; ++i) path.observe(i, now + 5s + std::chrono::seconds(i - 53));
+  require(path.lossPermille() == 0, "loss ages out");
   vpn::point::StandbyCadence cadence;
   require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
   require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&
