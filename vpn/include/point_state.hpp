@@ -19,6 +19,7 @@ class PointState {
 
  public:
   PointState(bool server, Instant start) : server_(server), start_(start), last_ack_(start) {}
+  Instant last_ack() const { return last_ack_; }
   bool active() const { return active_; }
   std::chrono::milliseconds control_interval(Instant now) const {
     using namespace std::chrono_literals;

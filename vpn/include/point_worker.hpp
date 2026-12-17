@@ -45,6 +45,9 @@ inline sockaddr_in address(const char* host, const char* port) {
 // Optional per-association counters. Count accepted inner IP bytes only.
 struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
+  // Monotonic control progress for local handoff policy. Does not extend a lease.
+  std::atomic<int64_t> last_control_ms{0};
+  std::atomic<bool> armed{false};
 };
 
 // Embedded clients supply their own control channel and credential directory.
@@ -136,8 +139,13 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   PointState state(server, start);
   using Event = PointState::Event;
   alignas(16) std::array<Byte, 16384> scratch{};
+  // Only the owner of a verified spare opts in. A delayed ACK can arrive
+  // after the uplink is lost. Remember when its request actually left.
+  std::array<Time::time_point, 32> control_sent{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
+    if (supervisor.traffic && supervisor.traffic->armed.load(std::memory_order_relaxed))
+      control_sent[read16(control, 3) % control_sent.size()] = Time::now();
     if (!pooled) return ep.write(control);
     std::array<Byte, 8> extended{};
     std::copy(control.begin(), control.end(), extended.begin());
@@ -168,7 +176,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     }
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + state.control_interval(now);
+      const bool fast = supervisor.traffic && supervisor.traffic->armed.load(std::memory_order_relaxed);
+      next = now + (fast ? 250ms : state.control_interval(now));
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
@@ -230,7 +239,18 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
                   "invalid assignment");
           data = data.first(7);
         }
-        switch (state.observe(data, now)) {
+        const auto event = state.observe(data, now);
+        if (supervisor.traffic && state.active() && event != Event::stop && state.last_ack() == now) {
+          auto progress = now;
+          if (supervisor.traffic->armed.load(std::memory_order_relaxed)) {
+            auto sent = control_sent[read16(data, 5) % control_sent.size()];
+            if (sent != Time::time_point{} && now - sent < 6s) progress = sent;
+          }
+          supervisor.traffic->last_control_ms.store(
+              std::chrono::duration_cast<std::chrono::milliseconds>(progress.time_since_epoch()).count(),
+              std::memory_order_relaxed);
+        }
+        switch (event) {
           case Event::configure:
             if (pooled) {
               auto assigned = lease_route(assignment.slot());

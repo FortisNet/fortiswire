@@ -177,6 +177,10 @@ void point_tests() {
               !c.valid(now + 7s), "duplicate does not extend lifetime");
   require(c.control_interval(now + 2s) == 1s && c.control_interval(now + 5s) == 250ms,
           "only fresh ack restores normal cadence");
+  require(c.last_ack() == now + 1s, "duplicate must not refresh standby progress");
+  auto one_way = c;
+  require(one_way.observe(s.message(), now + 3s) == Event::none &&
+          one_way.last_ack() == now + 1s, "new heartbeat without ACK progress is not proof of uplink");
   auto bogus = s.message();
   write16(bogus, 5, 65535);
   require(c.observe(bogus, now + 2s) == Event::stop && c.observe({}, now + 2s) == Event::stop,
