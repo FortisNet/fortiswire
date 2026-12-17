@@ -155,8 +155,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   StandbyCadence cadence;
   PathQuality quality;
   bool fast = false;
-  // Cover the full six-second liveness window at eight sends per second.
-  std::array<Time::time_point, 64> control_sent{};
+  // Cover the full six-second liveness window at twenty sends per second.
+  std::array<Time::time_point, 128> control_sent{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
     if (fast)
@@ -205,7 +205,9 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     }
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + (fast ? StandbyCadence::interval(supervisor.rapid_controls) : state.control_interval(now));
+      next = now + (fast ? StandbyCadence::interval(supervisor.rapid_controls, quality.windowSize(),
+                                                   quality.jitterMs(), quality.lossPermille())
+                         : state.control_interval(now));
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
