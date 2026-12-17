@@ -51,6 +51,7 @@ struct Traffic {
   std::atomic<int64_t> last_control_ms{0};
   // Receipt time advances only when the peer acknowledges a newer control.
   std::atomic<int64_t> ack_received_ms{0};
+  std::atomic<unsigned> control_window{0};
   std::atomic<bool> steady_path{false};
   std::atomic<int> loss_permille{-1}, jitter_ms{-1};
   std::atomic<bool> armed{false}, fast{false};
@@ -268,6 +269,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         const auto event = state.observe(data, now);
         if (established && supervisor.mobile && supervisor.traffic && event != Event::stop) {
           quality.observe(read16(data, 3), now);
+          supervisor.traffic->control_window.store(quality.windowSize(), std::memory_order_relaxed);
           supervisor.traffic->steady_path.store(quality.steady(), std::memory_order_relaxed);
           supervisor.traffic->loss_permille.store(quality.lossPermille(), std::memory_order_relaxed);
           supervisor.traffic->jitter_ms.store(quality.jitterMs(), std::memory_order_relaxed);

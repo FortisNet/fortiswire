@@ -41,6 +41,7 @@ class PathQuality {
   int lossPermille() const {
     return width_ < 2 ? -1 : int(((width_ - std::popcount(seen_)) * 1000 + width_ / 2) / width_);
   }
+  unsigned windowSize() const { return width_; }
   bool steady() const { return steady_ == 5 && lossPermille() == 0; }
   int jitterMs() const { return jitter_; }
 };

@@ -159,6 +159,7 @@ void point_tests() {
   vpn::point::PathQuality path;
   path.observe(17, now);
   require(path.lossPermille() == -1 && path.jitterMs() == -1, "no synthetic initial quality");
+  require(path.windowSize() == 1, "new path starts without history");
   path.observe(18, now + 1100ms);
   require(path.lossPermille() == 0 && path.jitterMs() == 100, "heartbeat variation");
   path.observe(20, now + 3s);
@@ -172,6 +173,7 @@ void point_tests() {
   require(path.lossPermille() == 969, "large sequence jump and stale sample");
   for (unsigned i = 54; i <= 84; ++i) path.observe(i, now + 5s + std::chrono::seconds(i - 53));
   require(path.lossPermille() == 0, "loss ages out");
+  require(path.windowSize() == 32, "bounded control history");
   require(path.steady(), "clean window recovers steady state");
   path.observe(85, now + 37s + 41ms);
   require(!path.steady(), "delay invalidates steady state");
