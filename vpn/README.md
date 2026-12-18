@@ -152,3 +152,10 @@ the VM.
   The test verifies slot 32, route activation, a local UDP echo through
   the TUN, kernel receive and send confirmations, signed withdrawal and
   rejection of a rolled-back snapshot. The echo is confined to the VM.
+
+### Staged direct access
+
+See [direct product admission and London test evidence](../docs/direct-product-access.md).
+Keep `include/fortisauth_product.hpp` byte-identical to
+`fortisauth/include/fortisauth/product.hpp`. Run `make check-admission`
+with the matching account-page fixture to test the encrypted handshake.

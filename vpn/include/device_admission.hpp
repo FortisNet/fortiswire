@@ -1,5 +1,6 @@
 #pragma once
 #include "fortisauth_service_token.hpp"
+#include "fortisauth_product.hpp"
 #include <array>
 #include <cstdint>
 
@@ -47,6 +48,20 @@ class DeviceAdmission {
   // A newer checkpoint can withdraw it but cannot extend its signed lifetime.
   bool authorized(long long now, unsigned long long checkpoint, bool listed) const {
     return revision_ && now > 0 && now < access_end_ && (revision_ > checkpoint || listed);
+  }
+
+  std::string product_id;
+  bool product(std::string_view wire, std::span<const unsigned char> key,
+               std::string_view spki, long long now, bool active) {
+    if (active) return valid(now) && (wire.empty() || wire==ticket_);
+    if (until_) return valid(now) && wire==ticket_;
+    if (wire.empty() || wire.size()>768) return false;
+    const auto grant = fortis::auth::VerifyProduct(wire,key,"vpn",spki,now);
+    if (!grant || grant->device_limit>3) return false;
+    product_id = grant->id;
+    until_ = grant->expires;
+    ticket_ = wire;
+    return true;
   }
 
   bool observe(std::string_view wire, std::span<const unsigned char> key,

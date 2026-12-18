@@ -46,13 +46,23 @@ struct Rights {
 #include "gateway_association.hpp"
 
 bool authorized(const Association& peer, unsigned i) {
+  if (peer.product) {
+    const auto now=std::time(nullptr);
+    const auto& ids=registry::leases.revoked;
+    return registry::product_fresh(now) && peer.admission.valid(now) &&
+           std::find(ids.begin(),ids.end(),peer.admission.product_id)==ids.end();
+  }
   if (!registry::independent(i)) return true;
   const auto now = std::time(nullptr);
   return peer.admission.authorized(now, registry::leases.revision,
     registry::listed(i, registry::loaded[i], now));
 }
 
+// The shared dispatcher owns these claims on one thread. A renewal can
+// replace only the same device and a device cannot occupy two local slots.
+std::array<std::string,max_devices> product_owners;
 struct GatewaySlot {
+  bool product = false;
   std::optional<RoamingCookie> cookie;
   std::unique_ptr<Association> current, candidate;
   std::unique_ptr<File> tun;
@@ -69,7 +79,15 @@ struct GatewaySlot {
             admitted(candidate->assignment.slot() - 1) &&
             authorized(*candidate, candidate->assignment.slot()-1) && candidate->state->valid(now),
             "admission expired");
+    const auto index = candidate->assignment.slot()-1;
+    require(candidate->product == product && product == registry::direct(index), "slot changed");
+    if (product) {
+      for (unsigned i=0;i<product_owners.size();++i)
+        require(i==unsigned(index) ? product_owners[i].empty() || product_owners[i]==candidate->spki
+                                  : product_owners[i]!=candidate->spki, "slot occupied");
+    }
     candidate->control(now);
+    if (product) product_owners[index]=candidate->spki;
     current = std::move(candidate);
     std::fprintf(stderr, "Private point active\n");
   }
@@ -97,6 +115,7 @@ struct GatewaySlot {
   void retire() {
     if (current) {
       try { current->control(Time::now(), true); } catch (const std::exception&) {}
+      if (current->product) product_owners[current->assignment.slot()-1].clear();
       current.reset();
     }
     tun.reset();
@@ -128,6 +147,7 @@ struct GatewaySlot {
       }
       if (hello || (!cookie && select_peer(*d.udp, d.allowed))) {
         candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1, std::move(hello));
+        candidate->product = product;
         d.udp.reset();
         earliest = Time::now() + 250ms;
       }
@@ -168,6 +188,20 @@ struct GatewaySlot {
 // Refresh permissions even when there is no traffic. Retire both the
 // established flow and any renewal before installing a different pin.
 void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
+  const bool product = registry::direct(i);
+  if (product != slot.product) {
+    slot.retire();
+    slot.candidate.reset();
+    device.pin.reset();
+    registry::loaded[i].clear();
+    slot.product=product;
+  }
+  if (product) {
+    if (!device.pin) device.pin.emplace("product-ca.pem");
+    if (slot.current && !authorized(*slot.current,i)) slot.retire();
+    slot.enabled = registry::product_fresh(std::time(nullptr)) && device.pin->current();
+    return;
+  }
   auto id = registry::active(i);
   if (!registry::permitted(i,id)) id.clear();
   if (id != registry::loaded[i]) {
@@ -199,6 +233,13 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   Credentials keys("server", device_suites(), BufferMode::compact,
                    internet && dual_stack() ? fortiswire::Profile::dual :
                    internet ? fortiswire::Profile::internet : fortiswire::Profile::pool, "ca.pem", nullptr, factory);
+  std::optional<Credentials> product_keys;
+  if (registry::product_pool) {
+    require(internet && registry::managed,"product gateway");
+    product_keys.emplace("server", device_suites(), BufferMode::compact, keys.profile(),
+                         "product-ca.pem", nullptr, factory);
+    product_keys->configure_listener(RoamingCookie::configure);
+  }
   if (registry::managed) {
     // Load the server key before giving up filesystem and network privileges.
     require(!setgroups(0, nullptr) && !setgid(65533) && !setuid(65533) &&
@@ -264,7 +305,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     require(n >= 0, "gateway poll");
     if ((fds.back().revents & (POLLHUP | POLLERR | POLLNVAL)) || stopping) break;
     for (unsigned i = 0; i < slots.size(); ++i)
-      slots[i].run(devices[i], i, keys, channel, &fds[4 * i], scratch, finish);
+      slots[i].run(devices[i], i, slots[i].product ? *product_keys : keys, channel, &fds[4 * i], scratch, finish);
     // Finish after consuming the readiness snapshot for the previous owners.
     if (fds.back().revents & POLLIN) {
       Rights reply;

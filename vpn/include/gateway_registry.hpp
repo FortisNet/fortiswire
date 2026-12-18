@@ -92,6 +92,7 @@ std::vector<std::string> config() {
     }
     args[0] = "paid-exit";
   }
+  product_pool = !access_key.empty() && !read_file("product-ca.pem",true).empty();
   require(args.size() >= 3 && args.size() <= max_devices + 2 &&
           (args[0] == "private" || args[0] == "exit" || args[0] == "paid-exit" || args[0] == "paid-private"), "gateway configuration");
   paid = args[0] == "paid-exit" || args[0] == "paid-private";

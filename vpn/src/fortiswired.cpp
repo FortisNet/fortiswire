@@ -152,6 +152,7 @@ struct Child {
 // dangling symlink) denies the slot. Unexpected lookup errors fail closed.
 bool admitted(unsigned index) {
   if (registry::managed) {
+    if (registry::direct(index)) return registry::product_fresh(std::time(nullptr));
     auto id = registry::active(index);
     return !id.empty() && registry::permitted(index,id) && (registry::loaded[index].empty() || registry::loaded[index] == id);
   }

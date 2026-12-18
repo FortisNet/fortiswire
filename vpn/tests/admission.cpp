@@ -28,12 +28,13 @@ struct SocketPair {
 };
 
 static unsigned test_slot = 1;
-void attempt(const std::string& ticket, bool expected) {
+void attempt(const std::string& ticket, bool expected, bool product = false) {
   Link link;
   SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
   Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
   PeerCertificate pin("client.pem");
   Association remote(std::move(link.b),keys,test_slot);
+  remote.product = product;
   Supervisor client{ctl.fd[1],ctl.fd[1],"",true};
   client.admission = ticket;
   std::thread worker;
@@ -164,6 +165,21 @@ int main(int argc, char** argv) {
             dual.authorized(now,129,true) && !dual.authorized(now+901,129,true),
             "independent grant, revocation and expiry");
     attempt(pair,true);
+    std::string spki, product, excess, other;
+    require(bool(std::cin>>spki>>product>>excess>>other),"product fixtures");
+    DeviceAdmission direct;
+    const auto &key = registry::access_key;
+    require(!direct.product(excess,key,spki,now,false) &&
+            !direct.product(other,key,spki,now,false) &&
+            !direct.product(product,key,std::string(64,'0'),now,false) &&
+            !direct.product(product,key,spki,now+901,false) &&
+            !direct.product(product+"x",key,spki,now,false) &&
+            direct.product(product,key,spki,now,false) &&
+            direct.product_id==std::string(32,'a') &&
+            !direct.product(other,key,spki,now,true), "product binding and expiry");
+    attempt(product,false);
+    attempt(pair,false,true);
+    attempt(product,true,true);
     registry::access_key.clear();
     attempt(pair,false);
   }

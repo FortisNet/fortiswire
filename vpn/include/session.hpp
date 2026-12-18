@@ -304,6 +304,21 @@ class Endpoint {
     return scratch.first(n);
   }
   int owned_fd() const { return owned_ ? owned_->fd() : -1; }
+  std::string authenticated_spki() const {
+    require(ready() && SSL_is_server(ssl_.get()), "authenticated client required");
+    auto* peer = SSL_get0_peer_certificate(ssl_.get());
+    auto* key = peer ? X509_get0_pubkey(peer) : nullptr;
+    unsigned char der[91], md[32];
+    auto* at = der;
+    unsigned len{};
+    require(key && EVP_PKEY_is_a(key,"EC") && i2d_PUBKEY(key,nullptr)==91 &&
+            i2d_PUBKEY(key,&at)==91 && EVP_Digest(der,91,md,&len,EVP_sha256(),nullptr) && len==32,
+            "product device key");
+    std::string out;
+    constexpr char hex[]="0123456789abcdef";
+    for (auto n : md) { out+=hex[n>>4]; out+=hex[n&15]; }
+    return out;
+  }
   bool authorized_peer(const PeerCertificate& expected) const {
     return ready() && expected.matches(SSL_get0_peer_certificate(ssl_.get()));
   }
