@@ -21,6 +21,8 @@ jobs:
           cmake -S vpn/tests/installed -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage"
           cmake --build build/consumer
           ctest --test-dir build/consumer --output-on-failure
+      - name: Check pinned FortisAuth service verifier
+        run: echo '31d0616a56035db2736e89bf512da79192715fab0076e4c1c5905988e2c2fc51  vpn/include/fortisauth_service_token.hpp' | sha256sum --check
       - name: Test Linux workers with disposable credentials
         run: make -C vpn -j2 check
       - name: Verify benchmark calculations and paper

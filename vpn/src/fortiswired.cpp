@@ -1,6 +1,7 @@
 // Linux foreground supervisor for managed gateways and disposable point tests.
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
+#include "device_admission.hpp"
 #include <linux/if_tun.h>
 #include <net/if.h>
 #include <sys/ioctl.h>

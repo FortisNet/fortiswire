@@ -78,6 +78,7 @@ struct Supervisor {
   int gateway = -1;
 #endif
   bool rapid_controls = false;
+  std::string_view admission{}; // borrowed for this synchronous transfer only
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -126,6 +127,8 @@ inline void deliver_packet(int fd, Bytes packet, Traffic* traffic = nullptr) {
 inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
                      const PeerCertificate* pinned = nullptr, bool internet = false, const Supervisor& supervisor = {}) {
   require(!internet || pooled, "exit requires a pinned lease");
+  require(supervisor.admission.empty() || (!server && internet && pooled && supervisor.admission.size() <= 768),
+          "admission profile");
   const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
@@ -166,6 +169,13 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     std::array<Byte, 8> extended{};
     std::copy(control.begin(), control.end(), extended.begin());
     extended.back() = assignment.slot();
+    if (!supervisor.admission.empty() && !state.active() && !closing) {
+      // Retransmit in encrypted control records until both sides grant.
+      std::array<Byte, 776> frame;
+      std::copy(extended.begin(), extended.end(), frame.begin());
+      std::copy(supervisor.admission.begin(),supervisor.admission.end(),frame.begin()+8);
+      return ep.write(Bytes(frame).first(8 + supervisor.admission.size()));
+    }
     return ep.write(extended);
   };
   auto transmit = [&](Bytes record) {

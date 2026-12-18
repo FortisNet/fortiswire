@@ -1,0 +1,156 @@
+// Run with disposable credentials and the account publisher's public test ticket.
+#include "point_worker.hpp"
+#include "device_admission.hpp"
+#include "fixture.hpp"
+#include <iostream>
+#include <thread>
+#include <sys/wait.h>
+#include <cstdlib>
+#include <vector>
+#include <ctime>
+
+using namespace vpn;
+using namespace vpn::point;
+using Scratch = std::array<unsigned char, 16384>;
+namespace registry {
+std::vector<unsigned char> admission_key;
+std::string audience = "192.0.2.1";
+std::array<std::string, max_devices> loaded;
+}
+#include "gateway_association.hpp"
+
+struct SocketPair {
+  int fd[2]{};
+  explicit SocketPair(int type) {
+    require(!socketpair(AF_UNIX,type,0,fd) && !fcntl(fd[1],F_SETFL,O_NONBLOCK),"socket pair");
+  }
+  ~SocketPair() { close(fd[0]); close(fd[1]); }
+};
+
+static unsigned test_slot = 1;
+void attempt(const std::string& ticket, bool expected) {
+  Link link;
+  SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
+  Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
+  PeerCertificate pin("client.pem");
+  Association remote(std::move(link.b),keys,test_slot);
+  Supervisor client{ctl.fd[1],ctl.fd[1],"",true};
+  client.admission = ticket;
+  std::thread worker;
+  pid_t child = -1;
+  const auto* executable = std::getenv("FORTIS_TEST_LINK");
+  if (executable && expected && !ticket.empty()) {
+    auto port = [](int fd) {
+      sockaddr_in local{};
+      socklen_t len = sizeof(local);
+      require(!getsockname(fd,reinterpret_cast<sockaddr*>(&local),&len),"address");
+      return std::to_string(ntohs(local.sin_port));
+    };
+    const auto local = port(link.a.fd()), peer = port(remote.socket.fd());
+    const auto adapter = std::to_string(tun.fd[1]);
+    { Socket release(std::move(link.a)); }
+    child = fork();
+    require(child >= 0,"fork");
+    if (!child) {
+      close(ctl.fd[0]);
+      if (dup2(ctl.fd[1],0)<0 || dup2(ctl.fd[1],1)<0) _exit(2);
+      execl(executable, "fortis-link", "ticket-client", "127.0.0.1", local.c_str(),
+            "127.0.0.1", peer.c_str(), adapter.c_str(), nullptr);
+      _exit(2);
+    }
+    close(ctl.fd[1]);
+    ctl.fd[1] = -1;
+    auto frame = ticket + "\n";
+    require(write(ctl.fd[0],frame.data(),frame.size()) == ssize_t(frame.size()),"ticket");
+  } else worker = std::thread([&] {
+    try { transfer(false,link.a,tun.fd[1],true,0,nullptr,true,client); }
+    catch (const std::exception&) {}
+  });
+  bool accepted=false, rejected=false, received=false;
+  Scratch scratch{};
+  auto until=Time::now()+5s;
+  Pool pool;
+  synthetic(pool,0,128,Route{{192,0,2,client_host(test_slot)},{1,1,1,1}});
+  const auto& packet=pool.writable(0);
+  try {
+    while (Time::now()<until && !received) {
+      pollfd f[]{{remote.socket.fd(),POLLIN,0},{ctl.fd[0],POLLIN,0},{sink.fd[0],POLLIN,0}};
+      require(poll(f,3,10)>=0,"poll");
+      if (f[0].revents || remote.wake<=Time::now()) {
+        if (remote.advance(f[0].revents,pin,scratch,accepted ? sink.fd[1] : -1,true)) {
+          accepted=true;
+          remote.control(Time::now());
+        }
+      }
+      if (f[1].revents) {
+        char signal{};
+        require(read(ctl.fd[0],&signal,1)==1,"notification");
+        if (signal=='P') {
+          char slot{};
+          require(read(ctl.fd[0],&slot,1)==1 && unsigned(slot)==test_slot,"assigned slot");
+          require(write(ctl.fd[0],"G",1)==1,"grant");
+        }
+        if (signal=='R') require(write(tun.fd[0],packet.data(),128)==128,"send");
+      }
+      if (f[2].revents) {
+        received=read(sink.fd[0],scratch.data(),scratch.size())==128 &&
+                 !std::memcmp(scratch.data(),packet.data(),128);
+      }
+    }
+  } catch (const std::runtime_error& e) {
+    rejected=std::string_view(e.what())=="device admission";
+  }
+  const bool stopped = write(ctl.fd[0],"X",1) == 1;
+  if (child > 0) {
+    int status = 0;
+    require(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status),"link");
+  } else worker.join();
+  require(expected ? stopped && accepted && received : rejected && !accepted && !received,"admission result");
+}
+
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--monitor") {
+    test_slot = 32;
+    registry::audience = "192.0.2.91";
+  }
+  const auto audience = registry::audience;
+  std::signal(SIGPIPE, SIG_IGN);
+  alarm(45);
+  std::string pk, ticket;
+  require(bool(std::cin>>pk>>ticket) && pk.size()==64,"fixture");
+  for (size_t i=0;i<pk.size();i+=2) registry::admission_key.push_back(std::stoul(pk.substr(i,2),nullptr,16));
+  PeerCertificate client("client.pem");
+  unsigned char digest[32];
+  unsigned length=0;
+  require(X509_digest(client.certificate(),EVP_sha256(),digest,&length) && length==32,"certificate");
+  for (auto b:digest) {
+    constexpr auto hex="0123456789abcdef";
+    registry::loaded[test_slot-1]+=hex[b>>4];
+    registry::loaded[test_slot-1]+=hex[b&15];
+  }
+  attempt("",false);
+  auto wrong=ticket;
+  wrong.back()^=1;
+  attempt(wrong,false);
+  registry::audience="192.0.2.2";
+  attempt(ticket,false);
+  registry::audience=audience;
+  auto& certificate=registry::loaded[test_slot-1];
+  const auto first=certificate.front();
+  certificate.front()=first=='0'?'1':'0';
+  attempt(ticket,false);
+  certificate.front()=first;
+  DeviceAdmission gate;
+  const auto now=std::time(nullptr);
+  auto observe=[&](unsigned slot,long long when) {
+    return gate.observe(ticket,registry::admission_key,registry::audience,slot,certificate,when,false);
+  };
+  require(!observe(2,now) && !observe(test_slot,now+60),"slot and expiry");
+  require(observe(test_slot,now) && observe(test_slot,now) && !observe(test_slot,now+60) && !gate.valid(now+60),
+          "retransmission and pending expiry");
+  attempt(ticket,true);
+  registry::admission_key.clear();
+  attempt(ticket,false);
+  attempt("",true);
+  std::cout<<"Device admission and encrypted IPv4 passed\n";
+}

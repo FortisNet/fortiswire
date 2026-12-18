@@ -87,3 +87,61 @@ Use `FW_BATCH_TEST=segments sh vpn/tests/fortiswire.sh` to exercise the encrypte
 ## Paid access qualification
 
 The managed gateway accepts opt-in paid-private and paid-exit modes. Both require a current issuer pin and a matching short-lived signed lease. See include/paid_leases.hpp, include/shared_gateway.hpp and the sibling account-page/docs/architecture.md. Run the isolated gateway test with `FW_PAID_TEST=1 FW_MANAGED_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh`. Do not switch to an unpaid mode to recover a publisher outage.
+
+### FortisAuth service grants
+
+The paid gateway accepts an opt-in FortisAuth signed snapshot. A root-owned
+`lease.pub` with the prefix `fortisauth-v1 ` and a 64-digit lowercase hex
+Ed25519 key selects this profile. A plain hex key keeps legacy verification.
+The gateway never selects a format from untrusted token data. Keep paid mode,
+pin checks and the persistent revision across deployments.
+
+The vendored `include/fortisauth_service_token.hpp` must match
+`fortisauth/include/fortisauth/service_token.hpp` byte for byte. Compare
+them when updating the dependency. Run `make build/fortisauth` and
+`build/fortisauth < tests/fortisauth.fixture`. The fixture contains public
+test data from account-page/tools/fortisauth-fixture.ts. It exercises both
+formats at full capacity. No real device keys are used.
+
+### Optional device admission
+
+For isolated testing, `token-exit` in the managed gateway configuration
+requires the existing paid lease and a separate `vpn.admit` ticket. Install
+the account publisher's dedicated raw Ed25519 public key as 64 lowercase
+hex digits in root-owned `admission.pub` alongside `lease.pub`. Restart the
+gateway after changing configuration. Keep every gateway on the same
+publisher in the same mode. Use the matching Node OS canary with `--admission` and mount the upgraded
+`fortis-link` binary. Keep London in paid mode until qualification.
+
+The gateway accepts at most 768 extra bytes after the eight-byte encrypted
+control header. It checks the certificate pin, slot, gateway audience and
+60-second maximum lifetime before granting a route. An established session
+continues under the paid lease. A missing or invalid ticket cannot trigger
+a fallback. The kernel does not interpret account tokens.
+
+Run `make check-admission` with OpenSSL 3 and the sibling account-page
+development dependencies installed. Set `ACCOUNT_PAGE` to override its path.
+This generates disposable credentials, signs with the account code and
+checks rejection cases plus encrypted IPv4 delivery through loopback UDP
+and a socket pair. It changes no routes and does not exercise a Linux TUN.
+
+### Kernel admission qualification
+
+Use a fresh disposable ARM64 Linux guest with no external network interface,
+the FortisWire driver, working AES instructions, synchronized time, loopback
+up, procfs, sysfs, devtmpfs, Python 3 and a writable temporary root. Never
+run the guest fixture on a deployed gateway. The test creates a private
+registry, configures a guest-only loopback alias and discards state with
+the VM.
+
+* Stage this directory at `/fw`. In a clean build directory run
+  `make AEGIS_DIR=/path/to/pinned/libaegis fortiswired fortis-link`.
+* Use `tests/credentials.sh` in a disposable directory to generate test
+  identities and stage them at `/keys`. In account-page run
+  `node_modules/.bin/tsx tools/monitor-fixture.ts /path/to/client.pem`
+  and stage stdout as `/managed.json`. The gateway must receive the
+  signed snapshot within 30 seconds of issue.
+* Inside the guest run `FW_DISPOSABLE_VM=yes python3 /fw/tests/managed_admission.py`.
+  The test verifies slot 32, route activation, a local UDP echo through
+  the TUN, kernel receive and send confirmations, signed withdrawal and
+  rejection of a rolled-back snapshot. The echo is confined to the VM.

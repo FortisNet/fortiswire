@@ -3,6 +3,7 @@
 // process writes them. The unprivileged packet worker only reads public pins.
 namespace registry {
 bool managed = false;
+std::vector<unsigned char> admission_key;
 std::array<std::string, max_devices> loaded;
 constexpr char directory[] = "/var/lib/fortis/fortiswire";
 
@@ -69,6 +70,16 @@ std::vector<std::string> config() {
   std::istringstream in(read_file("gateway.conf"));
   std::vector<std::string> args;
   for (std::string token; in >> token;) args.push_back(token);
+  admission_key.clear();
+  if (!args.empty() && args[0] == "token-exit") {
+    auto pin = read_file("admission.pub");
+    if (pin.back() == '\n') pin.pop_back();
+    require(digest(pin), "invalid admission key");
+    auto nibble = [](char c) { return c <= '9' ? c-'0' : c-'a'+10; };
+    for (size_t i = 0; i < pin.size(); i += 2)
+      admission_key.push_back(nibble(pin[i])*16 + nibble(pin[i+1]));
+    args[0] = "paid-exit";
+  }
   require(args.size() >= 3 && args.size() <= max_devices + 2 &&
           (args[0] == "private" || args[0] == "exit" || args[0] == "paid-exit" || args[0] == "paid-private"), "gateway configuration");
   paid = args[0] == "paid-exit" || args[0] == "paid-private";

@@ -90,3 +90,25 @@ The `FW_AEGIS_LOOPBACK` build checks both addresses of a connected nonblocking I
 ### Direct London UDP qualification profile
 
 A separate test binary defines `FW_AEGIS_LONDON` and `FW_REQUIRE_AEGIS` together. Combining it with loopback mode or omitting strict negotiation is a build error. The client checks the connected peer and the gateway checks its local address against 138.68.172.190 UDP 41212. Only the IPv4 internet profile is permitted. The exporter label is `EXPORTER-FortisWire-London-test-AEGIS-128L-v1`. Both peers must negotiate the extension and authenticate with disposable credentials. The gateway pins a single client and leases slot 11 (192.0.2.12). The Android debug fixture binds the London scope and endpoint to the enrolled device. The local controller emits L only for an active AEGIS data session. No production suite list changes.
+
+## Managed internet admission extension
+
+The operator configures the profile for a whole pool. In `token-exit`
+mode the client appends one compact ASCII FortisAuth JWT (1–768 bytes) to
+the eight-byte pooled control during negotiation. The encrypted record
+length determines the end of the JWT. Server controls remain eight bytes.
+The client repeats the same ticket on retries until active. Normal active
+controls return to eight bytes. The receiver tolerates an identical delayed
+negotiation ticket on that same association. A different ticket cannot
+change an active association's authority. The existing paid mode rejects
+extended controls. Neither endpoint retries a failed ticket as a legacy grant.
+
+The account publisher signs service `vpn.admit` with a dedicated Ed25519
+key. Audience is the gateway IPv4, and data is the decimal slot, a space
+and lowercase SHA-256 of the pinned client DER certificate. Admission ends
+at the earlier of 60 seconds and the applicable grant deadline. The gateway
+requires mutual certificate authentication, a matching lease snapshot and
+a valid ticket before promotion. The ticket does not authorize renewal or
+override revocation. A subsequent association repeats these checks. The
+kernel decrypts records for negotiated offload sessions. The supervisor
+interprets the JWT and decides when the adapter can carry traffic.
