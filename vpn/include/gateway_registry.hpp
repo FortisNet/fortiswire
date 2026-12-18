@@ -3,7 +3,7 @@
 // process writes them. The unprivileged packet worker only reads public pins.
 namespace registry {
 bool managed = false;
-std::vector<unsigned char> admission_key;
+std::vector<unsigned char> admission_key, access_key;
 std::array<std::string, max_devices> loaded;
 constexpr char directory[] = "/var/lib/fortis/fortiswire";
 
@@ -71,13 +71,25 @@ std::vector<std::string> config() {
   std::vector<std::string> args;
   for (std::string token; in >> token;) args.push_back(token);
   admission_key.clear();
+  access_key.clear();
   if (!args.empty() && args[0] == "token-exit") {
     auto pin = read_file("admission.pub");
     if (pin.back() == '\n') pin.pop_back();
+    const bool dual = pin.starts_with("dual-v1 ");
+    if (dual) pin.erase(0,8);
     require(digest(pin), "invalid admission key");
     auto nibble = [](char c) { return c <= '9' ? c-'0' : c-'a'+10; };
     for (size_t i = 0; i < pin.size(); i += 2)
       admission_key.push_back(nibble(pin[i])*16 + nibble(pin[i+1]));
+    if (dual) {
+      auto root = read_file("lease.pub");
+      if (root.back()=='\n') root.pop_back();
+      require(root.starts_with("fortisauth-v1 "), "signed checkpoints required");
+      root.erase(0,14);
+      require(digest(root) && root!=pin, "distinct access key required");
+      for (size_t i=0; i<root.size(); i+=2)
+        access_key.push_back(nibble(root[i])*16 + nibble(root[i+1]));
+    }
     args[0] = "paid-exit";
   }
   require(args.size() >= 3 && args.size() <= max_devices + 2 &&

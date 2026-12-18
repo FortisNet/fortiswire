@@ -45,6 +45,13 @@ struct Rights {
 
 #include "gateway_association.hpp"
 
+bool authorized(const Association& peer, unsigned i) {
+  if (!registry::independent(i)) return true;
+  const auto now = std::time(nullptr);
+  return peer.admission.authorized(now, registry::leases.revision,
+    registry::listed(i, registry::loaded[i], now));
+}
+
 struct GatewaySlot {
   std::optional<RoamingCookie> cookie;
   std::unique_ptr<Association> current, candidate;
@@ -59,7 +66,8 @@ struct GatewaySlot {
   void promote() {
     const auto now = Time::now();
     require((registry::admission_key.empty() || candidate->admission.valid(std::time(nullptr))) &&
-            admitted(candidate->assignment.slot() - 1) && candidate->state->valid(now),
+            admitted(candidate->assignment.slot() - 1) &&
+            authorized(*candidate, candidate->assignment.slot()-1) && candidate->state->valid(now),
             "admission expired");
     candidate->control(now);
     current = std::move(candidate);
@@ -134,7 +142,7 @@ struct GatewaySlot {
     if (candidate && (f[3].revents || candidate->wake <= Time::now())) {
       try {
         if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet, keys.factory())) {
-          require(admitted(i), "revoked");
+          require(admitted(i) && authorized(*candidate,i), "revoked");
           if (tun) {
             promote();
           } else {
@@ -172,6 +180,7 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
     }
     registry::loaded[i] = id;
   }
+  if (slot.current && !authorized(*slot.current,i)) slot.retire();
   slot.enabled = device.pin && device.pin->current();
 }
 

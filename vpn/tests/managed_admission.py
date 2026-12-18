@@ -20,8 +20,8 @@ def check(ok, reason):
         raise RuntimeError(reason)
 
 
-def packet():
-    source = socket.inet_aton("192.0.2.33")
+def packet(address):
+    source = socket.inet_aton(address)
     target = socket.inet_aton("1.1.1.1")
     udp = struct.pack("!HHHH", 47000, 47001, 12, 0) + b"ping"
     header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 1, 0,
@@ -48,13 +48,15 @@ def test():
     state.mkdir(parents=True, exist_ok=False)
     state.chmod(0o711)
     fixture = json.loads(Path("/managed.json").read_text())
+    slot = 1 if fixture.get("dual") else 32
+    address = "192.0.2.1" if slot == 1 else f"192.0.2.{slot+1}"
     for name in ("server.key", "server.pem", "ca.pem"):
         shutil.copyfile(name, state / name)
     (state / "server.key").chmod(0o600)
     (state / "gateway.conf").write_text("token-exit 127.0.0.1" + " roam" * 32)
     (state / "lease.pub").write_text(fixture["grantPin"])
     (state / "admission.pub").write_text(fixture["admissionPin"])
-    apply("--manage", "grant 32 " + fixture["certificate"] + "\n" + Path("client.pem").read_text())
+    apply("--manage", f"grant {slot} " + fixture["certificate"] + "\n" + Path("client.pem").read_text())
     apply("--leases", fixture["grant"])
     # Simulate a public UDP echo endpoint on an alias confined to this guest.
     echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -74,18 +76,18 @@ def test():
         host.settimeout(3)
         link = subprocess.Popen([
             "/fw/build/fortis-link", "ticket-client", "127.0.0.2", "41234",
-            "127.0.0.1", "41233", str(adapter.fileno())], stdin=child, stdout=child,
+            "127.0.0.1", str(41201+slot), str(adapter.fileno())], stdin=child, stdout=child,
             pass_fds=[adapter.fileno()])
         child.close()
         control.sendall(fixture["ticket"].encode() + b"\n")
-        check(control.recv(2, socket.MSG_WAITALL) == b"P\x20", "slot 32")
-        tun = Path("/sys/class/net/fwpoint31")
+        check(control.recv(2, socket.MSG_WAITALL) == bytes([80,slot]), "assigned slot")
+        tun = Path(f"/sys/class/net/fwpoint{slot-1}")
         check(not tun.exists(), "premature route")
         control.sendall(b"G")
         check(control.recv(1) == b"R" and tun.exists(), "TUN activation")
-        host.send(packet())
+        host.send(packet(address))
         data, peer = echo.recvfrom(100)
-        check(data == b"ping" and peer == ("192.0.2.33", 47000), "uplink")
+        check(data == b"ping" and peer == (address, 47000), "uplink")
         echo.sendto(b"pong", peer)
         check(host.recv(1500)[28:] == b"pong", "downlink")
         apply("--leases", fixture["withdrawal"])
@@ -104,7 +106,7 @@ def test():
         print(log.decode(), flush=True)
     for direction in (b"sent", b"received"):
         check(b"FortisWire kernel " + direction + b" IP record" in log, "kernel evidence")
-    print("Kernel monitor admission, bidirectional UDP and withdrawal passed", flush=True)
+    print("Kernel admission, bidirectional UDP and withdrawal passed", flush=True)
 
 
 if __name__ == "__main__":

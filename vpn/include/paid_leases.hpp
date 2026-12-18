@@ -39,10 +39,17 @@ void refresh_leases() {
   }
 }
 
+bool independent(unsigned i) { return !access_key.empty() && i < 31; }
+
+bool listed(unsigned i, const std::string& id, long long now) {
+  return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
+}
+
 bool permitted(unsigned i, const std::string& id) {
   if (!paid) return true;
   auto now = static_cast<long long>(std::time(nullptr));
-  return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
+  if (independent(i)) return leases.revision && leases.issued <= now+5 && now < leases.issued+65;
+  return listed(i,id,now);
 }
 
 // A root-owned key descriptor selects exactly one profile. A failed JWT

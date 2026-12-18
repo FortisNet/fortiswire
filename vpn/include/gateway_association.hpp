@@ -59,7 +59,7 @@ struct Association {
       require(data.size() >= 8 && data.size() <= 776 && assignment.observe(data[7], !data[2] && !read16(data, 5)), "assignment");
       const auto ticket = std::string_view(reinterpret_cast<const char*>(data.data()+8), data.size()-8);
       require(admission.observe(ticket, registry::admission_key, registry::audience,
-               assignment.slot(), registry::loaded[assignment.slot()-1], std::time(nullptr), state->active()),
+               assignment.slot(), registry::loaded[assignment.slot()-1], std::time(nullptr), state->active(), registry::access_key),
               "device admission");
       switch (state->observe(data.first(7), now)) {
         case PointState::Event::configure:
