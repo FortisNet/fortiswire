@@ -1,7 +1,9 @@
 #include "exit_route.hpp"
 #include "session.hpp"
 #include "point_state.hpp"
+#include "path_quality.hpp"
 #include "point_lease.hpp"
+#include "standby_cadence.hpp"
 #include "fixture.hpp"
 #include <cstdio>
 using namespace vpn;
@@ -154,6 +156,78 @@ void point_tests() {
   using namespace std::chrono_literals;
   using Event = PointState::Event;
   const auto now = Time::now();
+  vpn::point::PathQuality path;
+  path.observe(17, now);
+  require(path.lossPermille() == -1 && path.jitterMs() == -1, "no synthetic initial quality");
+  require(path.windowSize() == 1, "new path starts without history");
+  path.observe(18, now + 1100ms);
+  require(path.lossPermille() == 0 && path.jitterMs() == 100, "heartbeat variation");
+  path.observe(20, now + 3s);
+  require(path.lossPermille() == 250 && path.jitterMs() == 100, "gap excluded from jitter");
+  path.observe(19, now + 3100ms);
+  path.observe(19, now + 3300ms);
+  path.observe(21, now + 4s);
+  require(path.lossPermille() == 0 && path.jitterMs() == 88, "late repair and duplicates");
+  path.observe(53, now + 5s);
+  path.observe(21, now + 5s);
+  require(path.lossPermille() == 969, "large sequence jump and stale sample");
+  for (unsigned i = 54; i <= 84; ++i) path.observe(i, now + 5s + std::chrono::seconds(i - 53));
+  require(path.lossPermille() == 0, "loss ages out");
+  require(path.windowSize() == 32, "bounded control history");
+  require(path.steady(), "clean window recovers steady state");
+  path.observe(85, now + 37s + 41ms);
+  require(!path.steady(), "delay invalidates steady state");
+  for (unsigned i = 86; i <= 90; ++i) {
+    path.observe(i, now + 37s + 41ms + std::chrono::seconds(i - 85));
+    require(path.steady() == (i == 90), "five stable intervals required");
+  }
+  path.observe(92, now + 44s);
+  require(!path.steady(), "missing heartbeat prevents accelerated decision");
+  using Cadence = vpn::point::StandbyCadence;
+  static_assert(Cadence::interval(true, 0, -1, -1) == 50ms);
+  static_assert(Cadence::interval(true, 4, 79, 0) == 125ms);
+  static_assert(Cadence::interval(true, 32, 80, 0) == 50ms);
+  static_assert(Cadence::interval(true, 32, 120, 31) == 125ms);
+  static_assert(Cadence::interval(false, 0, -1, -1) == 250ms);
+  static_assert(Cadence::interval(false, 32, 100, 0) == 250ms);
+  static_assert(Cadence::skip_early(true, true, 10, 220ms));
+  static_assert(!Cadence::skip_early(false, true, 0, 50ms));
+  static_assert(!Cadence::skip_early(true, false, 0, 50ms));
+  static_assert(!Cadence::skip_early(true, true, -1, 50ms));
+  static_assert(!Cadence::skip_early(true, true, 11, 50ms));
+  static_assert(!Cadence::skip_early(true, true, 10, 221ms));
+  const auto tick = std::chrono::floor<std::chrono::seconds>(now);
+  for (int offset = 0; offset < 1000; ++offset) {
+    const auto wake = tick + std::chrono::milliseconds(offset);
+    require(Cadence::idle_deadline(wake, true, 1s) == tick + 1s &&
+            Cadence::idle_deadline(wake, false, 1s) == wake + 1s &&
+            Cadence::idle_deadline(wake, true, 250ms) == wake + 250ms &&
+            Cadence::idle_deadline(wake, true, 200ms) == wake + 200ms,
+            "only ordinary Android sends share a monotonic deadline");
+  }
+  // A steady gateway samples the latest delivered control each second.
+  // Sweep offsets for round trips up to 150 ms and 40 ms early/late ticks.
+  // An ACK must still contain a sufficiently recent send for the 1280 ms
+  // Android deadline even if the following arrival is 40 ms late.
+  for (int rtt = 0; rtt <= 150; ++rtt) {
+    for (int drift = -40; drift <= 40; ++drift) {
+      const auto arrival = 1s + std::chrono::milliseconds(drift);
+      const auto cutoff = arrival - std::chrono::milliseconds(rtt);
+      auto sent = Cadence::resume_delay;
+      for (unsigned i = 0; i < Cadence::sample_gaps && sent + Cadence::sample_gap <= cutoff; ++i)
+        sent += Cadence::sample_gap;
+      require(sent <= cutoff && arrival - sent + 1040ms < 1280ms,
+              "steady ACK deadline after radio batching");
+    }
+  }
+  vpn::point::StandbyCadence cadence;
+  require(!cadence.update(now, false, 32), "disarmed traffic stays at normal cadence");
+  require(cadence.update(now, true, 32) && cadence.update(now + 7999ms, true, 32) &&
+          !cadence.update(now + 8s, true, 32), "idle boundary");
+  require(cadence.update(now + 9s, true, 33) && cadence.update(now + 16s, true, 34) &&
+          cadence.update(now + 23s, true, 34), "traffic wakes and extends fast mode");
+  require(!cadence.update(now + 24s, false, 35) && cadence.update(now + 35s, true, 35),
+          "disarm and rearm clear stale cadence");
   PointState c(false, now), s(true, now);
   require(!c.grant() && !s.grant() && !c.active(), "premature grant");
   require(c.control_interval(now) == 200ms, "initial grant cadence");
@@ -177,6 +251,10 @@ void point_tests() {
               !c.valid(now + 7s), "duplicate does not extend lifetime");
   require(c.control_interval(now + 2s) == 1s && c.control_interval(now + 5s) == 250ms,
           "only fresh ack restores normal cadence");
+  require(c.last_ack() == now + 1s, "duplicate must not refresh standby progress");
+  auto one_way = c;
+  require(one_way.observe(s.message(), now + 3s) == Event::none &&
+          one_way.last_ack() == now + 1s, "new heartbeat without ACK progress is not proof of uplink");
   auto bogus = s.message();
   write16(bogus, 5, 65535);
   require(c.observe(bogus, now + 2s) == Event::stop && c.observe({}, now + 2s) == Event::stop,

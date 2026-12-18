@@ -3,6 +3,8 @@
 // The supervisor passes a nonblocking packet descriptor and controls stdin.
 #include "session.hpp"
 #include "point_state.hpp"
+#include "path_quality.hpp"
+#include "standby_cadence.hpp"
 #include "point_lease.hpp"
 #include "exit_route.hpp"
 #include <atomic>
@@ -45,6 +47,17 @@ inline sockaddr_in address(const char* host, const char* port) {
 // Optional per-association counters. Count accepted inner IP bytes only.
 struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
+  // Monotonic control progress for local handoff policy. Does not extend a lease.
+  std::atomic<int64_t> last_control_ms{0};
+  // Receipt time advances only when the peer acknowledges a newer control.
+  std::atomic<int64_t> ack_received_ms{0};
+  std::atomic<unsigned> control_window{0};
+  std::atomic<bool> steady_path{false};
+  std::atomic<int> loss_permille{-1}, jitter_ms{-1};
+  std::atomic<bool> armed{false}, fast{false};
+#ifdef FW_LOOPBACK_TEST
+  std::atomic<bool> fixed_cadence{false};
+#endif
 };
 
 // Embedded clients supply their own control channel and credential directory.
@@ -64,6 +77,7 @@ struct Supervisor {
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
   int gateway = -1;
 #endif
+  bool rapid_controls = false;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -136,8 +150,18 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   PointState state(server, start);
   using Event = PointState::Event;
   alignas(16) std::array<Byte, 16384> scratch{};
+  // Only the owner of a verified spare opts in. A delayed ACK can arrive
+  // after the uplink is lost. Remember when its request actually left.
+  StandbyCadence cadence;
+  PathQuality quality;
+  bool fast = false;
+  unsigned sample_gaps = 0;
+  // Cover the full six-second liveness window at twenty sends per second.
+  std::array<Time::time_point, 128> control_sent{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
+    if (fast)
+      control_sent[read16(control, 3) % control_sent.size()] = Time::now();
     if (!pooled) return ep.write(control);
     std::array<Byte, 8> extended{};
     std::copy(control.begin(), control.end(), extended.begin());
@@ -166,9 +190,32 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       supervisor.notify('N');
       if (!supervisor.overlap) return;
     }
+    if (auto* meter = supervisor.traffic; meter && supervisor.mobile && state.active()) {
+      const bool armed = meter->armed.load(std::memory_order_relaxed);
+      const auto bytes = meter->sent.load(std::memory_order_relaxed) +
+                         meter->received.load(std::memory_order_relaxed);
+      bool accelerated = cadence.update(now, armed, bytes);
+#ifdef FW_LOOPBACK_TEST
+      accelerated |= armed && meter->fixed_cadence.load(std::memory_order_relaxed);
+#endif
+      if (accelerated != fast) {
+        fast = accelerated;
+        sample_gaps = 0;
+        if (fast) next = now;  // Wake on the first inner packet, not the next timer.
+        meter->fast.store(fast, std::memory_order_relaxed);
+      }
+    }
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + state.control_interval(now);
+      if (!fast) {
+        next = StandbyCadence::idle_deadline(now, supervisor.rapid_controls, state.control_interval(now));
+      } else if (sample_gaps) {
+        --sample_gaps;
+        next = now + StandbyCadence::sample_gap;
+      } else {
+        next = now + StandbyCadence::interval(supervisor.rapid_controls, quality.windowSize(),
+                                             quality.jitterMs(), quality.lossPermille());
+      }
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
@@ -230,7 +277,37 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
                   "invalid assignment");
           data = data.first(7);
         }
-        switch (state.observe(data, now)) {
+        const bool established = state.active();
+        const auto event = state.observe(data, now);
+        if (established && supervisor.mobile && supervisor.traffic && event != Event::stop) {
+          quality.observe(read16(data, 3), now);
+          if (!quality.steady()) sample_gaps = 0;
+          supervisor.traffic->control_window.store(quality.windowSize(), std::memory_order_relaxed);
+          supervisor.traffic->steady_path.store(quality.steady(), std::memory_order_relaxed);
+          supervisor.traffic->loss_permille.store(quality.lossPermille(), std::memory_order_relaxed);
+          supervisor.traffic->jitter_ms.store(quality.jitterMs(), std::memory_order_relaxed);
+        }
+        if (supervisor.traffic && state.active() && event != Event::stop && state.last_ack() == now) {
+          auto progress = now;
+          if (fast) {
+            auto sent = control_sent[read16(data, 5) % control_sent.size()];
+            if (sent != Time::time_point{} && now - sent < 6s) {
+              progress = sent;
+              if (StandbyCadence::skip_early(supervisor.rapid_controls, quality.steady(),
+                                             quality.jitterMs(), now - sent)) {
+                next = now + StandbyCadence::resume_delay;
+                sample_gaps = StandbyCadence::sample_gaps;
+              }
+            }
+          }
+          supervisor.traffic->ack_received_ms.store(
+              std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(),
+              std::memory_order_relaxed);
+          supervisor.traffic->last_control_ms.store(
+              std::chrono::duration_cast<std::chrono::milliseconds>(progress.time_since_epoch()).count(),
+              std::memory_order_release);
+        }
+        switch (event) {
           case Event::configure:
             if (pooled) {
               auto assigned = lease_route(assignment.slot());
