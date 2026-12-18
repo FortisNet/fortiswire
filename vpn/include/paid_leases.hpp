@@ -45,15 +45,11 @@ bool permitted(unsigned i, const std::string& id) {
   return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
 }
 
-int accept_leases() {
-  alarm(10);
-  require(paid, "paid gateway required");
-  std::string packet;
-  for (char byte; std::cin.get(byte);) {
-    require(byte && packet.size() < 4096, "lease length");
-    packet += byte;
-  }
-  require(std::cin.eof() && packet.size() > 129 && packet[128] == '\n', "signature length");
+// A root-owned key descriptor selects exactly one profile. A failed JWT
+// must never be retried as an older snapshot.
+std::string verified_body(const std::string& packet, std::string pk, long long now) {
+  require(!pk.empty() && packet.size() <= 4096, "lease input");
+  if (pk.back() == '\n') pk.pop_back();
   auto hex = [](const std::string& text, unsigned n) {
     require(text.size() == n * 2 && text.find_first_not_of("0123456789abcdef") == text.npos, "lease hex");
     std::vector<unsigned char> bytes(n);
@@ -61,8 +57,17 @@ int accept_leases() {
     for (unsigned i = 0; i < n; ++i) bytes[i] = digit(text[2*i]) * 16 + digit(text[2*i+1]);
     return bytes;
   };
-  auto pk = read_file("lease.pub");
-  if (pk.back() == '\n') pk.pop_back();
+  constexpr std::string_view prefix = "fortisauth-v1 ";
+  if (pk.starts_with(prefix)) {
+    const auto key = hex(pk.substr(prefix.size()),32);
+    const auto token = fortis::auth::VerifyServiceToken(packet,key,"vpn.grants",audience,now);
+    require(token.has_value(), "service token");
+    const auto next = parse_leases(token->data);
+    require(next.issued == token->issued && token->expires == next.issued + 900,
+            "service token lifetime");
+    return token->data;
+  }
+  require(packet.size() > 129 && packet[128] == '\n', "signature length");
   const auto raw = hex(pk,32), sig = hex(packet.substr(0,128),64);
   std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
       EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519,nullptr,raw.data(),raw.size()), EVP_PKEY_free);
@@ -71,6 +76,19 @@ int accept_leases() {
   require(key && ctx && EVP_DigestVerifyInit(ctx.get(),nullptr,nullptr,nullptr,key.get()) == 1 &&
           EVP_DigestVerify(ctx.get(),sig.data(),sig.size(),reinterpret_cast<const unsigned char*>(body.data()),body.size()) == 1,
           "lease signature");
+  return body;
+}
+
+int accept_leases() {
+  alarm(10);
+  require(paid, "paid gateway required");
+  std::string packet;
+  for (char byte; std::cin.get(byte);) {
+    require(byte && packet.size() < 4096, "lease length");
+    packet += byte;
+  }
+  require(std::cin.eof(), "lease input");
+  const auto body = verified_body(packet,read_file("lease.pub"),std::time(nullptr));
   const auto next = parse_leases(body);
   File dir(open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   require(!flock(dir.fd,LOCK_EX), "lease lock");

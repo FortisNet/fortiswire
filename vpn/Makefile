@@ -20,7 +20,16 @@ $(OUT)/%: tests/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
 $(OUT)/%: bench/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
-check: all
+ACCOUNT_PAGE ?= $(abspath ../../account-page)
+.PHONY: check-admission
+check-admission: $(OUT)/admission $(OUT)/fortis-link
+	@set -eu; root="$(CURDIR)"; keys=$$(mktemp -d); trap 'rm -rf "$$keys"' EXIT; \
+	  cd "$$keys"; sh "$$root/tests/credentials.sh"; \
+	  (cd "$(ACCOUNT_PAGE)" && node_modules/.bin/tsx tools/admission-fixture.ts "$$keys/client.pem") > ticket; \
+	  FORTIS_TEST_LINK="$(abspath $(OUT))/fortis-link" "$(abspath $(OUT))/admission" < ticket
+
+check: all $(OUT)/fortisauth $(OUT)/admission
+	$(OUT)/fortisauth < tests/fortisauth.fixture
 	@set -eu; root="$(CURDIR)"; keys=$$(mktemp -d); trap 'rm -rf "$$keys"' EXIT; \
 	  cd "$$keys"; sh "$$root/tests/credentials.sh"; \
 	  for test in $(TESTS); do "$(abspath $(OUT))/$$test"; done
@@ -44,6 +53,9 @@ $(OUT)/libaegis.a: $(AEGIS_SRC) $(wildcard $(AEGIS_DIR)/src/*/*.h) | $(OUT)
 	mkdir -p $(OUT)/aegis-objects
 	cd $(OUT)/aegis-objects && $(CC) -O3 -I$(abspath $(AEGIS_DIR))/src/include -c $(abspath $(AEGIS_SRC))
 	$(AR) rcs $@ $(OUT)/aegis-objects/*.o
+$(OUT)/fortis-link: $(OUT)/libaegis.a
+$(OUT)/fortis-link: override CPPFLAGS += -DFW_AEGIS_MANAGED -I$(AEGIS_DIR)/src/include
+$(OUT)/fortis-link: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/fortiswired: $(OUT)/libaegis.a
 $(OUT)/fortiswired: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -I$(AEGIS_DIR)/src/include
 $(OUT)/fortiswired: override LDLIBS += $(OUT)/libaegis.a
