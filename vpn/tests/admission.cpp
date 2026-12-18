@@ -100,12 +100,12 @@ void attempt(const std::string& ticket, bool expected) {
   } catch (const std::runtime_error& e) {
     rejected=std::string_view(e.what())=="device admission";
   }
-  (void)write(ctl.fd[0],"X",1);
+  const bool stopped = write(ctl.fd[0],"X",1) == 1;
   if (child > 0) {
     int status = 0;
     require(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status),"link");
   } else worker.join();
-  require(expected ? accepted && received : rejected && !accepted && !received,"admission result");
+  require(expected ? stopped && accepted && received : rejected && !accepted && !received,"admission result");
 }
 
 int main(int argc, char** argv) {
