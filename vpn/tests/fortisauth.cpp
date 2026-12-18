@@ -44,6 +44,20 @@ int main() {
   for (size_t i=0; i<pin.size(); i+=2)
     pk.push_back(std::stoul(pin.substr(i,2),nullptr,16));
   const auto cert = std::string(63,'0') + "1";
+  registry::paid = true;
+  registry::access_key = pk;
+  registry::leases = {};
+  require(!registry::permitted(0,cert), "missing checkpoint");
+  registry::leases.revision = 1;
+  registry::leases.issued = std::time(nullptr);
+  require(registry::permitted(0,cert) && !registry::permitted(31,cert),
+          "fresh checkpoint, positive grant required on monitor slot");
+  registry::leases.issued -= 65;
+  require(!registry::permitted(0,cert), "stale checkpoint");
+  registry::leases.issued = std::time(nullptr)+60;
+  require(!registry::permitted(0,cert), "future checkpoint");
+  registry::access_key.clear();
+  registry::paid = false;
   DeviceAdmission gate;
   auto accept = [&](std::string_view wire, long long at, bool active=false) {
     return gate.observe(wire,pk,registry::audience,1,cert,at,active);

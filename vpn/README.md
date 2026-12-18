@@ -103,7 +103,14 @@ them when updating the dependency. Run `make build/fortisauth` and
 test data from account-page/tools/fortisauth-fixture.ts. It exercises both
 formats at full capacity. No real device keys are used.
 
-### Optional device admission
+### Independent device admission
+
+London uses [two signed JWT profiles](../docs/protocol/specification.md#independent-admission-with-two-signed-jwts).
+The gateway verifies access and admission locally. It can accept a new grant
+before delivery of its corresponding snapshot. A signed checkpoint stream
+bounds revocation delay. See the [London test report](../docs/london-dual-jwt.md).
+
+### Single-ticket compatibility profile
 
 For isolated testing, `token-exit` in the managed gateway configuration
 requires the existing paid lease and a separate `vpn.admit` ticket. Install
@@ -111,7 +118,7 @@ the account publisher's dedicated raw Ed25519 public key as 64 lowercase
 hex digits in root-owned `admission.pub` alongside `lease.pub`. Restart the
 gateway after changing configuration. Keep every gateway on the same
 publisher in the same mode. Use the matching Node OS canary with `--admission` and mount the upgraded
-`fortis-link` binary. Keep London in paid mode until qualification.
+`fortis-link` binary.
 
 The gateway accepts at most 768 extra bytes after the eight-byte encrypted
 control header. It checks the certificate pin, slot, gateway audience and

@@ -25,8 +25,8 @@ ACCOUNT_PAGE ?= $(abspath ../../account-page)
 check-admission: $(OUT)/admission $(OUT)/fortis-link
 	@set -eu; root="$(CURDIR)"; keys=$$(mktemp -d); trap 'rm -rf "$$keys"' EXIT; \
 	  cd "$$keys"; sh "$$root/tests/credentials.sh"; \
-	  (cd "$(ACCOUNT_PAGE)" && node_modules/.bin/tsx tools/admission-fixture.ts "$$keys/client.pem") > ticket; \
-	  FORTIS_TEST_LINK="$(abspath $(OUT))/fortis-link" "$(abspath $(OUT))/admission" < ticket
+	  (cd "$(ACCOUNT_PAGE)" && node_modules/.bin/tsx tools/admission-fixture.ts "$$keys/client.pem" --dual) > ticket; \
+	  FORTIS_TEST_LINK="$(abspath $(OUT))/fortis-link" "$(abspath $(OUT))/admission" --dual < ticket
 
 check: all $(OUT)/fortisauth $(OUT)/admission
 	$(OUT)/fortisauth < tests/fortisauth.fixture
