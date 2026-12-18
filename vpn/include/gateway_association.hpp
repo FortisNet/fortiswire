@@ -5,6 +5,8 @@ struct Association {
   Endpoint ep;
   Assignment assignment;
   DeviceAdmission admission;
+  bool product = false;
+  std::string spki;
   std::optional<PointState> state;
   Time::time_point timeout = Time::now() + 6s, wake{};
   unsigned steps = 0;
@@ -41,7 +43,8 @@ struct Association {
         wake = ep.wakeup(timeout);
         return false;
       }
-      require(ep.authorized_peer(pin), "peer pin");
+      if (product) spki = ep.authenticated_spki();
+      else require(ep.authorized_peer(pin), "peer pin");
 #ifdef FW_KERNEL_GATEWAY
       if (ep.data_suite() == experimental::data_cipher)
         require(ep.bind_gateway(factory), "gateway key installation");
@@ -58,8 +61,9 @@ struct Association {
     if (data[0] == 2) {
       require(data.size() >= 8 && data.size() <= 776 && assignment.observe(data[7], !data[2] && !read16(data, 5)), "assignment");
       const auto ticket = std::string_view(reinterpret_cast<const char*>(data.data()+8), data.size()-8);
-      require(admission.observe(ticket, registry::admission_key, registry::audience,
-               assignment.slot(), registry::loaded[assignment.slot()-1], std::time(nullptr), state->active()),
+      require(product ? admission.product(ticket, registry::access_key, spki, std::time(nullptr), state->active()) :
+              admission.observe(ticket, registry::admission_key, registry::audience,
+               assignment.slot(), registry::loaded[assignment.slot()-1], std::time(nullptr), state->active(), registry::access_key),
               "device admission");
       switch (state->observe(data.first(7), now)) {
         case PointState::Event::configure:

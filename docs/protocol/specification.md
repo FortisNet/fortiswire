@@ -112,3 +112,67 @@ a valid ticket before promotion. The ticket does not authorize renewal or
 override revocation. A subsequent association repeats these checks. The
 kernel decrypts records for negotiated offload sessions. The supervisor
 interprets the JWT and decides when the adapter can carry traffic.
+
+### Independent admission with two signed JWTs
+
+The London profile uses `token-exit` and a root-owned `admission.pub` of
+`dual-v1 <admission public key>`. The descriptor in `lease.pub` is
+`fortisauth-v1 <grant public key>`. Both keys are 64 lowercase hexadecimal
+characters and must be distinct. Public keys come from provisioning. No
+key or algorithm supplied by a client can override them. The legacy
+single-ticket description above applies to an unprefixed admission key.
+
+For customer slots 1–31 the account publisher constructs two canonical
+FortisAuth JWTs. Both use Ed25519 and the issuer
+`https://account.fortisnet.io`. Each token uses the same integer issue time.
+
+| Claim | Access | Admission |
+|---|---|---|
+| Service | `vpn.access` | `vpn.admit` |
+| Audience | `vpn.fortisnet.io` | Selected gateway IPv4 |
+| Maximum lifetime | 900 seconds, capped by the grant and standby deadlines | 60 seconds, capped by access expiry |
+| Signing key | Grant key | Dedicated admission key |
+| Data | `slot fingerprint limit revision` | `slot fingerprint limit revision access_exp access_signature` |
+
+Fields are separated by a single ASCII space. The fingerprint is lowercase
+SHA-256 of the DER certificate. The limit is an integer from 1 to 3.
+The revision uses the same monotonically increasing sequence as the signed
+gateway checkpoints. The access signature is unpadded base64url.
+
+**Encoding.** The account API returns the outer JWT in `admission`. The
+client forwards it unchanged during the encrypted handshake. The outer
+payload includes the variable claims and signature needed to reproduce the
+inner JWT byte for byte. The gateway reconstructs the canonical access JWT
+and verifies both signatures independently. This keeps the frame within
+the existing 768-byte budget. No account session, payment record or private
+key travels to a gateway. The client must also prove possession of the
+private key corresponding to the enrolled certificate.
+
+**Authorization.** The account service serializes lease allocation per
+account. An active primary and standby with the same device digest consume
+one device allowance. Each needs a separate gateway-specific proof. A node
+cannot enforce a global quota from a JWT alone. Registration, issuance and
+renewal require the control plane.
+
+The gateway requires a verified checkpoint less than 65 seconds old,
+allowing up to five seconds of positive clock skew. If the signed ticket
+revision is newer than the local checkpoint, it may admit the device before
+the next checkpoint arrives. Once a checkpoint catches up, it must list
+the same slot and certificate with an unexpired grant. A withdrawal retires
+the route on the next registry check, normally within 200 ms of local
+installation. The access expiry remains an upper bound even if a checkpoint
+grants more time. The 60-second admission deadline only applies to opening
+an association. No gateway calls the account API during the handshake.
+
+Checkpoint publication runs on changes and at 30-second intervals. If
+updates stop, the 65-second freshness cutoff applies even to existing
+customer tunnels. A temporary partition therefore has a bounded window of
+stale authorization. Slot 32 is reserved for the monitoring certificate
+and continues to require its own single ticket and a positive current lease.
+The monitor cannot use customer slots.
+
+**Tests.** Run `make -C vpn check-admission` with the sibling account
+checkout. For the isolated Node OS kernel test, pass `--dual` to
+`tools/monitor-fixture.ts` after the certificate filename. The initial
+signed snapshot is empty at revision 1. A revision 2 ticket must establish
+a working tunnel. Revision 3 withdraws it. Reinstalling revision 1 must fail.

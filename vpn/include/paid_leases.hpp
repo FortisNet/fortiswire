@@ -3,6 +3,8 @@
 bool paid = false;
 std::string audience;
 struct Leases {
+  bool products = false;
+  std::vector<std::string> revoked;
   unsigned long long revision{};
   long long issued{};
   std::array<std::string, max_devices> ids;
@@ -18,6 +20,14 @@ Leases parse_leases(const std::string& body) {
           tag == "FortisWire-v1" && host == audience && result.revision &&
           result.issued > 0 && result.issued < 10000000000LL, "lease header");
   for (std::string number; input >> number;) {
+    if (number=="D1") {
+      result.products=true;
+      for (std::string id; input >> id;) {
+        require(id.size()==32 && id.find_first_not_of("0123456789abcdef")==id.npos, "revocation id");
+        result.revoked.push_back(id);
+      }
+      break;
+    }
     const auto i = integer(number, max_devices) - 1;
     require(result.ids[i].empty() && (input >> result.ids[i] >> result.ends[i]) &&
             digest(result.ids[i]) && result.ends[i] > result.issued &&
@@ -39,10 +49,24 @@ void refresh_leases() {
   }
 }
 
+bool product_pool = false;
+bool direct(unsigned i) {
+  return product_pool && i>=28 && i<31 && read_file(slot_file(i),true).empty();
+}
+bool product_fresh(long long now) {
+  return leases.products && leases.revision && leases.issued<=now+5 && now<leases.issued+65;
+}
+bool independent(unsigned i) { return !access_key.empty() && i < 31; }
+
+bool listed(unsigned i, const std::string& id, long long now) {
+  return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
+}
+
 bool permitted(unsigned i, const std::string& id) {
   if (!paid) return true;
   auto now = static_cast<long long>(std::time(nullptr));
-  return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
+  if (independent(i)) return leases.revision && leases.issued <= now+5 && now < leases.issued+65;
+  return listed(i,id,now);
 }
 
 // A root-owned key descriptor selects exactly one profile. A failed JWT

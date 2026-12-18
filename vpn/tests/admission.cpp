@@ -13,7 +13,7 @@ using namespace vpn;
 using namespace vpn::point;
 using Scratch = std::array<unsigned char, 16384>;
 namespace registry {
-std::vector<unsigned char> admission_key;
+std::vector<unsigned char> admission_key, access_key;
 std::string audience = "192.0.2.1";
 std::array<std::string, max_devices> loaded;
 }
@@ -28,12 +28,13 @@ struct SocketPair {
 };
 
 static unsigned test_slot = 1;
-void attempt(const std::string& ticket, bool expected) {
+void attempt(const std::string& ticket, bool expected, bool product = false) {
   Link link;
   SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
   Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
   PeerCertificate pin("client.pem");
   Association remote(std::move(link.b),keys,test_slot);
+  remote.product = product;
   Supervisor client{ctl.fd[1],ctl.fd[1],"",true};
   client.admission = ticket;
   std::thread worker;
@@ -149,6 +150,39 @@ int main(int argc, char** argv) {
   require(observe(test_slot,now) && observe(test_slot,now) && !observe(test_slot,now+60) && !gate.valid(now+60),
           "retransmission and pending expiry");
   attempt(ticket,true);
+  if (argc==2 && std::string_view(argv[1])=="--dual") {
+    std::string root, pair;
+    require(bool(std::cin>>root>>pair) && root.size()==64, "access fixture");
+    for (size_t i=0;i<root.size();i+=2) registry::access_key.push_back(std::stoul(root.substr(i,2),nullptr,16));
+    attempt(ticket,false);
+    registry::access_key[0]^=1;
+    attempt(pair,false);
+    registry::access_key[0]^=1;
+    DeviceAdmission dual;
+    require(dual.observe(pair,registry::admission_key,audience,test_slot,certificate,now,false,
+                         registry::access_key), "dual verification");
+    require(dual.authorized(now,127,false) && !dual.authorized(now,129,false) &&
+            dual.authorized(now,129,true) && !dual.authorized(now+901,129,true),
+            "independent grant, revocation and expiry");
+    attempt(pair,true);
+    std::string spki, product, excess, other;
+    require(bool(std::cin>>spki>>product>>excess>>other),"product fixtures");
+    DeviceAdmission direct;
+    const auto &key = registry::access_key;
+    require(!direct.product(excess,key,spki,now,false) &&
+            !direct.product(other,key,spki,now,false) &&
+            !direct.product(product,key,std::string(64,'0'),now,false) &&
+            !direct.product(product,key,spki,now+901,false) &&
+            !direct.product(product+"x",key,spki,now,false) &&
+            direct.product(product,key,spki,now,false) &&
+            direct.product_id==std::string(32,'a') &&
+            !direct.product(other,key,spki,now,true), "product binding and expiry");
+    attempt(product,false);
+    attempt(pair,false,true);
+    attempt(product,true,true);
+    registry::access_key.clear();
+    attempt(pair,false);
+  }
   registry::admission_key.clear();
   attempt(ticket,false);
   attempt("",true);

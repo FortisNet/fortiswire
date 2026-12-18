@@ -38,12 +38,37 @@ int main() {
   require(registry::verified_body(jwt, descriptor, now) == body, "jwt");
   require(registry::verified_body(legacy + "\n" + body, key, now) == body, "legacy");
   const auto grant = registry::parse_leases(body);
+  registry::leases=grant;
+  require(!registry::product_fresh(now), "no direct slots on legacy heartbeat");
+  const auto id=std::string(32,'b');
+  registry::leases=registry::parse_leases(body+"D1 "+id+"\n");
+  require(registry::product_fresh(now+64) && !registry::product_fresh(now+65) &&
+          !registry::product_fresh(now-6) && registry::leases.revoked==std::vector<std::string>{id},
+          "signed direct withdrawal and heartbeat deadline");
+  bool malformed=false;
+  try { (void)registry::parse_leases(body+"D1 truncated\n"); }
+  catch (const std::runtime_error&) { malformed=true; }
+  require(malformed,"malformed withdrawal accepted");
   require(grant.ends[31] == now+900 && grant.ends[0] == now+60, "capacity");
   require(pin.size() == 64 && pin != key, "dedicated ticket key");
   std::vector<unsigned char> pk;
   for (size_t i=0; i<pin.size(); i+=2)
     pk.push_back(std::stoul(pin.substr(i,2),nullptr,16));
   const auto cert = std::string(63,'0') + "1";
+  registry::paid = true;
+  registry::access_key = pk;
+  registry::leases = {};
+  require(!registry::permitted(0,cert), "missing checkpoint");
+  registry::leases.revision = 1;
+  registry::leases.issued = std::time(nullptr);
+  require(registry::permitted(0,cert) && !registry::permitted(31,cert),
+          "fresh checkpoint, positive grant required on monitor slot");
+  registry::leases.issued -= 65;
+  require(!registry::permitted(0,cert), "stale checkpoint");
+  registry::leases.issued = std::time(nullptr)+60;
+  require(!registry::permitted(0,cert), "future checkpoint");
+  registry::access_key.clear();
+  registry::paid = false;
   DeviceAdmission gate;
   auto accept = [&](std::string_view wire, long long at, bool active=false) {
     return gate.observe(wire,pk,registry::audience,1,cert,at,active);
