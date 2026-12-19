@@ -83,7 +83,7 @@ inline bool number(std::string_view& in, long long& value) {
   if (!take(R"({"iss":"https://account.fortisnet.io","aud":")") || !take(audience) ||
       !take(R"(","service":")") || !take(service) || !take(R"(","iat":)") ||
       !number(in,token.issued) || !take(R"(,"exp":)") || !number(in,token.expires) ||
-      token.issued > now || token.expires <= now || token.expires-token.issued > 900 ||
+      token.issued > now || token.expires <= now || token.expires-token.issued > ((service=="product.session" && audience=="vpn") ? 3600 : 900) ||
       !take(R"(,"data":")") || !in.ends_with("\"}")) return {};
   in.remove_suffix(2);
   while (!in.empty()) {

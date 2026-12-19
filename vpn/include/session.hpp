@@ -1,5 +1,7 @@
 #pragma once
 #include "loopback.hpp"
+#include "adaptive_session.hpp"
+#include "device_binding.hpp"
 #if defined(FW_REQUIRE_AEGIS) && !defined(FW_AEGIS_LOOPBACK) && !defined(FW_AEGIS_LONDON)
 #error "Required AEGIS is limited to the isolated test target"
 #endif
@@ -226,6 +228,7 @@ class Endpoint {
       }
     }
 #endif
+    if (adaptive::selected(ssl_.get())) lifetime_.deadline = Time::now() + std::chrono::minutes(20);
     selected_ = true;
     // One attempt on admission, never per packet. OpenSSL retains pending buffers.
 #if OPENSSL_VERSION_NUMBER >= 0x30500000L
@@ -250,7 +253,7 @@ class Endpoint {
   }
 #ifdef FW_KERNEL_GATEWAY
   bool bind_gateway(int control) {
-    return ready() && records_ && records_->bind_gateway(control, SSL_get_fd(ssl_.get()));
+    return ready() && records_ && records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended());
   }
 #endif
   uint32_t writes_left() const { return lifetime_.remaining; }
@@ -303,17 +306,23 @@ class Endpoint {
     if (size_t(n) > max_plain) return {};
     return scratch.first(n);
   }
+  bool extended() const { return ready() && adaptive::selected(ssl_.get()); }
+  unsigned spread() const {
+    unsigned char value{};
+    if (SSL_get_client_random(ssl_.get(), &value, 1)!=1) return 0;
+    return value % 31;
+  }
   int owned_fd() const { return owned_ ? owned_->fd() : -1; }
   std::string authenticated_spki() const {
     require(ready() && SSL_is_server(ssl_.get()), "authenticated client required");
     auto* peer = SSL_get0_peer_certificate(ssl_.get());
     auto* key = peer ? X509_get0_pubkey(peer) : nullptr;
-    unsigned char der[91], md[32];
+    unsigned char der[91];
     auto* at = der;
-    unsigned len{};
     require(key && EVP_PKEY_is_a(key,"EC") && i2d_PUBKEY(key,nullptr)==91 &&
-            i2d_PUBKEY(key,&at)==91 && EVP_Digest(der,91,md,&len,EVP_sha256(),nullptr) && len==32,
+            i2d_PUBKEY(key,&at)==91,
             "product device key");
+    const auto md = device_digest(peer,der);
     std::string out;
     constexpr char hex[]="0123456789abcdef";
     for (auto n : md) { out+=hex[n>>4]; out+=hex[n&15]; }

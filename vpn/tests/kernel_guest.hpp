@@ -57,12 +57,16 @@ inline void test(bool kernel) {
     return ioctl(app.fd, SIOCSIFFLAGS, &req) == 0;
   };
   require(up("lo", true), "loopback");
-  Credentials c("client", device_suites()), s("server", device_suites());
 #ifdef FW_KERNEL_GATEWAY
-  if (kernel) {
+  if (kernel) for (bool extended : {false,true}) {
+    Credentials c("client", device_suites()), s("server", device_suites());
+    if (extended) {
+      c.configure_listener(adaptive::configure);
+      s.configure_listener(adaptive::configure);
+    }
     Pair gw(c,s);
     File control(open("/dev/fortiswire-gateway", O_RDWR | O_CLOEXEC));
-    require(gw.establish() && gw.server.authorized_peer(PeerCertificate("client.pem")) &&
+    require(gw.establish() && gw.server.extended()==extended && gw.server.authorized_peer(PeerCertificate("client.pem")) &&
             gw.server.bind_gateway(control.fd) && !gw.server.bind_gateway(control.fd),
             "authenticated one-time gateway handoff");
     std::array<Byte, 16384> scratch{};
@@ -97,9 +101,11 @@ inline void test(bool kernel) {
               [size](Byte b) { return b == Byte(size); }), "gateway reply plaintext");
       require(inject_record().empty(), "replay accepted");
     }
-    std::fprintf(stderr,"FWLAB-GATEWAY-PASS authenticated bidirectional records and replay\n");
+    std::fprintf(stderr,"FWLAB-GATEWAY-PASS authenticated bidirectional records and replay lifetime=%d\n",extended ? 1200 : 240);
   }
 #endif
+  // The diagnostic loopback ioctl has its own short lifetime.
+  Credentials c("client", device_suites()), s("server", device_suites());
   Pair pair(c,s);
   require(pair.establish() && pair.server.data_suite()==experimental::data_cipher,
           "strict DTLS AEGIS negotiation");

@@ -1,3 +1,4 @@
+#include "local_routes.hpp"
 // Run with disposable credentials and the account publisher's public test ticket.
 #include "point_worker.hpp"
 #include "device_admission.hpp"
@@ -28,10 +29,11 @@ struct SocketPair {
 };
 
 static unsigned test_slot = 1;
-void attempt(const std::string& ticket, bool expected, bool product = false) {
+void attempt(const std::string& ticket, bool expected, bool product = false, unsigned local = 0) {
   Link link;
   SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
   Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
+  if (product) keys.configure_listener(adaptive::configure);
   PeerCertificate pin("client.pem");
   Association remote(std::move(link.b),keys,test_slot);
   remote.product = product;
@@ -79,7 +81,9 @@ void attempt(const std::string& ticket, bool expected, bool product = false) {
       require(poll(f,3,10)>=0,"poll");
       if (f[0].revents || remote.wake<=Time::now()) {
         if (remote.advance(f[0].revents,pin,scratch,accepted ? sink.fd[1] : -1,true)) {
+          require(remote.ep.extended()==(product && adaptive::expiry(ticket)>0),"JWT session negotiation");
           accepted=true;
+          if (local) remote.local_slot = local;
           remote.control(Time::now());
         }
       }
@@ -94,8 +98,22 @@ void attempt(const std::string& ticket, bool expected, bool product = false) {
         if (signal=='R') require(write(tun.fd[0],packet.data(),128)==128,"send");
       }
       if (f[2].revents) {
-        received=read(sink.fd[0],scratch.data(),scratch.size())==128 &&
-                 !std::memcmp(scratch.data(),packet.data(),128);
+        if (!local) {
+          received=read(sink.fd[0],scratch.data(),scratch.size())==128 &&
+                   !std::memcmp(scratch.data(),packet.data(),128);
+          continue;
+        }
+        require(read(sink.fd[0],scratch.data(),scratch.size())==128,"local delivery");
+        Route route{{192,0,2,client_host(local)},{1,1,1,1}};
+        require(route.permits(Bytes(scratch).first(128)), "translated source");
+        std::swap(route.source,route.destination);
+        synthetic(pool,1,128,route);
+        require(write(sink.fd[0],pool.writable(1).data(),128)==128,"reply");
+        remote.transmit(sink.fd[1],scratch,true,false,1);
+        pollfd back{tun.fd[0],POLLIN,0};
+        require(poll(&back,1,1000)==1 && read(tun.fd[0],scratch.data(),scratch.size())==128,"return delivery");
+        route.destination=lease_route(test_slot).source;
+        received=route.permits(Bytes(scratch).first(128));
       }
     }
   } catch (const std::runtime_error& e) {
@@ -167,12 +185,14 @@ int main(int argc, char** argv) {
     attempt(pair,true);
     std::string spki, product, excess, other;
     require(bool(std::cin>>spki>>product>>excess>>other),"product fixtures");
+    const auto bound_end = vpn::lab::adaptive::expiry(product);
+    if (bound_end) require(bound_end>=now+3500 && bound_end<=now+3600,"extended proof");
     DeviceAdmission direct;
     const auto &key = registry::access_key;
     require(!direct.product(excess,key,spki,now,false) &&
             !direct.product(other,key,spki,now,false) &&
             !direct.product(product,key,std::string(64,'0'),now,false) &&
-            !direct.product(product,key,spki,now+901,false) &&
+            !direct.product(product,key,spki,bound_end?bound_end:now+901,false) &&
             !direct.product(product+"x",key,spki,now,false) &&
             direct.product(product,key,spki,now,false) &&
             direct.product_id==std::string(32,'a') &&
@@ -180,6 +200,10 @@ int main(int argc, char** argv) {
     attempt(product,false);
     attempt(pair,false,true);
     attempt(product,true,true);
+    const auto saved = test_slot;
+    test_slot = 29;
+    attempt(product,true,true,31);
+    test_slot = saved;
     registry::access_key.clear();
     attempt(pair,false);
   }

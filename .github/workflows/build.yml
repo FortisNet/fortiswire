@@ -22,7 +22,9 @@ jobs:
           cmake --build build/consumer
           ctest --test-dir build/consumer --output-on-failure
       - name: Check pinned FortisAuth service verifier
-        run: echo '31d0616a56035db2736e89bf512da79192715fab0076e4c1c5905988e2c2fc51  vpn/include/fortisauth_service_token.hpp' | sha256sum --check
+        run: echo '953fa8da96b100f3bbc53e5c2e8c02f0d12f1ee27001db086adcf3cc7d7837bf  vpn/include/fortisauth_service_token.hpp' | sha256sum --check
+      - name: Check pinned FortisAuth authority verifier
+        run: echo 'e226a0969a1bb3797409c7026bf9463a128d03019952ad973b26a25e3a6613a0  vpn/include/fortisauth_authority.hpp' | sha256sum --check
       - name: Test Linux workers with disposable credentials
         run: make -C vpn -j2 check
       - name: Verify benchmark calculations and paper

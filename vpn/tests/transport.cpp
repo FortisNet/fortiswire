@@ -259,6 +259,20 @@ void point_tests() {
   write16(bogus, 5, 65535);
   require(c.observe(bogus, now + 2s) == Event::stop && c.observe({}, now + 2s) == Event::stop,
           "malformed controls");
+  {
+    PointState client(false,now,true,15), peer(true,now,true);
+    for (int i=0;i<1200;++i) {
+      auto t=now+std::chrono::seconds(i);
+      if (client.observe(peer.message(),t)==Event::configure) require(client.grant(),"grant");
+      if (peer.observe(client.message(),t)==Event::configure) require(peer.grant(),"grant");
+      if (i<3) continue;
+      require(client.refresh_due(t,1048576,i)==(i>=885),"idle adaptive");
+      require(client.refresh_due(t,1048576,262144)==(i>=645),"medium adaptive");
+      require(client.refresh_due(t,524288,i)==(i>=405),"busy adaptive");
+      require(client.refresh_due(t,65536,i) && client.refresh_due(t,1048576,983040),"hard reserve");
+    }
+    require(!client.valid(now+1200s) && !peer.valid(now+1200s),"extended deadline");
+  }
   for (int i = 2; i < 240; ++i) {
     auto t = now + std::chrono::seconds(i);
     require(c.observe(s.message(), t) == Event::none && s.observe(c.message(), t) == Event::none,
@@ -277,6 +291,14 @@ void point_tests() {
   Credentials dual_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::dual);
   require(!Pair(dual_client, exit_server).establish() && !Pair(exit_client, dual_server).establish(),
           "no silent exit downgrade");
+  {
+    exit_client.configure_listener(adaptive::configure);
+    Pair old(exit_client,exit_server);
+    require(old.establish() && !old.client.extended() && !old.server.extended(),"legacy timer");
+    exit_server.configure_listener(adaptive::configure);
+    Pair updated(exit_client,exit_server);
+    require(updated.establish() && updated.client.extended() && updated.server.extended(),"adaptive handshake");
+  }
   auto read_key = [](const char* filename) {
     std::unique_ptr<BIO, decltype(&BIO_free)> input(BIO_new_file(filename, "r"), BIO_free);
     require(input != nullptr, "open test key");

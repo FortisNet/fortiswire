@@ -16,9 +16,14 @@ class PointState {
   bool server_, offered_ = false, granted_ = false, active_ = false;
   uint16_t sent_ = 0, received_ = 0, ack_ = 0;
   Instant start_, last_ack_;
+  bool extended_;
+  unsigned spread_;
+  Instant renew_by_;
 
  public:
-  PointState(bool server, Instant start) : server_(server), start_(start), last_ack_(start) {}
+  PointState(bool server, Instant start, bool extended=false, unsigned spread=0, long long proof_left=3600)
+      : server_(server), start_(start), last_ack_(start), extended_(extended), spread_(spread%31),
+        renew_by_(start + std::chrono::seconds(proof_left>945 ? 900 : proof_left>75 ? proof_left-45 : 30)) {}
   Instant last_ack() const { return last_ack_; }
   bool active() const { return active_; }
   std::chrono::milliseconds control_interval(Instant now) const {
@@ -30,14 +35,21 @@ class PointState {
   }
   bool valid(Instant now) const {
     using namespace std::chrono_literals;
-    return now < start_ + 4min && now < last_ack_ + 6s && (active_ || now < start_ + 6s);
+    return now < start_ + (extended_ ? 20min : 4min) && now < last_ack_ + 6s && (active_ || now < start_ + 6s);
   }
   // Received records are a lower bound on peer writes when packets are lost.
   bool refresh_due(Instant now, uint32_t writes_left, uint32_t received) const {
     using namespace std::chrono_literals;
     constexpr uint32_t reserve = 1u << 16;
-    return !server_ && active_ && valid(now) &&
-           (now >= start_ + 210s || writes_left <= reserve || received >= (1u << 20) - reserve);
+    if (server_ || !active_ || !valid(now)) return false;
+    constexpr uint32_t budget = 1u << 20;
+    if (writes_left <= reserve || received >= budget - reserve) return true;
+    if (!extended_) return now >= start_ + 210s;
+    // A cumulative budget cannot reverse as the connection goes quiet.
+    // At 1/4 and 1/2 of either direction's allowance shorten the timer.
+    const auto used = std::max(budget - std::min(budget,writes_left),received);
+    const auto target = used >= budget/2 ? 420s : used >= budget/4 ? 660s : 900s;
+    return now >= renew_by_ || now >= start_ + target - std::chrono::seconds(spread_);
   }
   bool grant() {
     if (!offered_ || granted_) return false;

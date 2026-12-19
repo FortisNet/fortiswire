@@ -13,6 +13,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: FortisNet/fortisauth
+          ref: 4363fda9111f6f18add8c3e21890f8ea24a110ec
+          path: fortisauth
+          persist-credentials: false
       - name: Verify sources and build static gateway and link
         run: |
           set -euo pipefail
@@ -22,7 +28,10 @@ jobs:
           tar -xzf .deps/openssl-3.5.10.tar.gz -C build/openssl --strip-components=1
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           (cd build/openssl && ./Configure no-shared no-module no-dso no-tests no-apps no-docs && make -sj4 build_libs)
-          make -C vpn -j3 AEGIS_DIR="$PWD/build/aegis" CPPFLAGS="-I$PWD/build/openssl/include" \
+          cmake -S fortisauth/device -B build/device -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/device -j3
+          ctest --test-dir build/device --output-on-failure
+          make -C vpn -j3 FORTISAUTH_DIR="$PWD/fortisauth" FORTISAUTH_DEVICE_LIB="$PWD/build/device/libfortisauth_device.a" AEGIS_DIR="$PWD/build/aegis" CPPFLAGS="-I$PWD/build/openssl/include" \
             LDLIBS="-static -L$PWD/build/openssl -lssl -lcrypto" fortiswired fortis-link
           for binary in fortiswired fortis-link; do
             strip -o build/package/$binary vpn/build/$binary
@@ -31,8 +40,12 @@ jobs:
           done
           cp build/openssl/LICENSE.txt build/package/OpenSSL-LICENSE.txt
           cp build/aegis/LICENSE build/package/libaegis-LICENSE.txt
+          cp fortisauth/third_party/crypto/sqisign/LICENSE build/package/SQIsign-LICENSE.txt
+          cp fortisauth/third_party/crypto/sqisign/NOTICE build/package/SQIsign-NOTICE.txt
+          cp fortisauth/LICENSE build/package/FortisAuth-LICENSE.txt
+          git -C fortisauth rev-parse HEAD >build/package/FORTISAUTH_REVISION
           git rev-parse HEAD >build/package/REVISION
-          (cd build/package && sha256sum fortiswired fortis-link REVISION *LICENSE.txt >SHA256SUMS)
+          (cd build/package && sha256sum fortiswired fortis-link REVISION FORTISAUTH_REVISION *LICENSE.txt *NOTICE.txt >SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: gateway-linux-x86_64

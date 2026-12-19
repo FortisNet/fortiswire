@@ -43,7 +43,7 @@ void fragments() {
     require(parser.requested().size() == 2 && !parser.invalid(), "next frame");
   }
 }
-void trial(bool negative) {
+void trial(bool negative, bool hybrid=false, bool mismatch=false) {
   Tcp dialer;
   auto listener = std::make_unique<Tcp>();
   sockaddr_in addr{};
@@ -56,14 +56,17 @@ void trial(bool negative) {
           "loopback");
   Tcp peer(accept(listener->fd, nullptr, nullptr));
   listener.reset();
-  StreamCredentials c(negative ? "outsider" : "client"), s("server");
+  auto group = hybrid ? StreamGroup::hybrid : StreamGroup::normal;
+  StreamCredentials c(negative ? "outsider" : "client",group),
+                    s("server",mismatch ? StreamGroup::classical_test : group);
   auto tx = std::make_unique<Stream>(c, dialer.fd, false), rx = std::make_unique<Stream>(s, peer.fd, true);
   bool established = establish(*tx, *rx, dialer.fd, peer.fd);
-  if (negative) {
+  if (negative || mismatch) {
     require(!established, "identity");
     return;
   }
   require(established, "TLS handshake");
+  if (hybrid) require(tx->has_hybrid_group() && rx->has_hybrid_group(),"hybrid negotiation");
   Pool pool;
   Packet p = synthetic(pool, 0, 64);
   Worker<Stream> left(1, 1), right(2, 1);
@@ -94,5 +97,11 @@ int main() {
   fragments();
   trial(true);
   trial(false);
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+  trial(false,true);
+  trial(false,true,true);
+  trial(true,true);
+  puts("X25519MLKEM768 frames, identity checks and downgrade refusal passed");
+#endif
   puts("TLS 1.3 loopback, client rejection and consecutive frames passed");
 }

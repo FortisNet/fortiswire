@@ -39,7 +39,8 @@ Leases parse_leases(const std::string& body) {
 void refresh_leases() {
   if (!paid) return;
   try {
-    auto value = read_file("leases", true);
+    check_authority();
+    auto value = read_file(lease_file, true);
     if (value.empty()) { leases = {}; return; }
     auto next = parse_leases(value);
     require(next.revision >= leases.revision, "lease rollback");
@@ -112,15 +113,19 @@ int accept_leases() {
     packet += byte;
   }
   require(std::cin.eof(), "lease input");
-  const auto body = verified_body(packet,read_file("lease.pub"),std::time(nullptr));
-  const auto next = parse_leases(body);
+
+
   File dir(open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   require(!flock(dir.fd,LOCK_EX), "lease lock");
-  const auto prior = read_file("leases",true);
+  check_authority();
+  const auto descriptor = authority ? "fortisauth-v1 "+authority->grant : read_file("lease.pub");
+  const auto body = verified_body(packet, descriptor, std::time(nullptr));
+  const auto next = parse_leases(body);
+  const auto prior = read_file(lease_file,true);
   const auto now = static_cast<long long>(std::time(nullptr));
   require(next.issued <= now+5 && next.issued > now-30 &&
           (prior.empty() || parse_leases(prior).revision < next.revision), "stale snapshot");
-  publish(dir.fd,"leases",body);
+  publish(dir.fd,lease_file,body);
   std::cout << "ok leases" << std::endl;
   return 0;
 }

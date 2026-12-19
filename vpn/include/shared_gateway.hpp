@@ -70,16 +70,16 @@ struct GatewaySlot {
   bool enabled = true, registry_fault = false;
   // A slot cannot reuse a request until its single reply is drained. A
   // cancelled candidate leaves a tombstone so late rights are closed.
-  bool pending = false;
+  bool pending = false, allocating = false;
   Time::time_point deadline{};
 
   void promote() {
     const auto now = Time::now();
     require((registry::admission_key.empty() || candidate->admission.valid(std::time(nullptr))) &&
-            admitted(candidate->assignment.slot() - 1) &&
-            authorized(*candidate, candidate->assignment.slot()-1) && candidate->state->valid(now),
+            admitted(candidate->local_slot - 1) &&
+            authorized(*candidate, candidate->local_slot-1) && candidate->state->valid(now),
             "admission expired");
-    const auto index = candidate->assignment.slot()-1;
+    const auto index = candidate->local_slot-1;
     require(candidate->product == product && product == registry::direct(index), "slot changed");
     if (product) {
       for (unsigned i=0;i<product_owners.size();++i)
@@ -115,11 +115,38 @@ struct GatewaySlot {
   void retire() {
     if (current) {
       try { current->control(Time::now(), true); } catch (const std::exception&) {}
-      if (current->product) product_owners[current->assignment.slot()-1].clear();
+      if (current->product) product_owners[current->local_slot-1].clear();
       current.reset();
     }
     tun.reset();
   }
+  void install(int channel, unsigned i) {
+    candidate->local_slot = i + 1;
+    if (tun) promote();
+    else {
+      Rights{}.request(channel, i);
+      pending = true;
+      deadline = Time::now() + 2s;
+    }
+  }
+
+  void allocate(std::span<GatewaySlot> slots, int channel) {
+    allocating = false;
+    std::array<LocalRoute, max_devices> routes{};
+    for (size_t i = 0; i < slots.size(); ++i) {
+      auto& s = slots[i];
+      const bool occupied = &s != this && s.candidate;
+      routes[i] = {s.enabled && s.product, s.pending || occupied, product_owners[i],
+                   occupied ? std::string_view(s.candidate->spki) : std::string_view{}};
+    }
+    auto index = choose_route(std::span(routes).first(slots.size()), candidate->spki);
+    if (index == slots.size()) { candidate.reset(); return; }
+    auto& target = slots[index];
+    if (&target != this) target.candidate = std::move(candidate);
+    try { target.install(channel, index); }
+    catch (const std::exception&) { target.candidate.reset(); }
+  }
+
   void run(Device& d, unsigned i, const Credentials& keys, int channel, pollfd* f,
            Scratch& buf, bool finish) {
     if (!enabled) {
@@ -163,13 +190,8 @@ struct GatewaySlot {
       try {
         if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet, keys.factory())) {
           require(admitted(i) && authorized(*candidate,i), "revoked");
-          if (tun) {
-            promote();
-          } else {
-            Rights{}.request(channel, i);
-            pending = true;
-            deadline = Time::now() + 2s;
-          }
+          if (product && !candidate->dual && d.internet) allocating = true;
+          else install(channel, i);
         }
       } catch (const std::exception& error) {
         std::fprintf(stderr, "Admission ended (%s)\n", error.what());
@@ -239,6 +261,9 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     product_keys.emplace("server", device_suites(), BufferMode::compact, keys.profile(),
                          "product-ca.pem", nullptr, factory);
     product_keys->configure_listener(RoamingCookie::configure);
+    const auto* extended = std::getenv("FW_ADAPTIVE_SESSION");
+    if (!extended || !std::strcmp(extended,"1"))
+      product_keys->configure_listener(adaptive::configure);
   }
   if (registry::managed) {
     // Load the server key before giving up filesystem and network privileges.
@@ -313,6 +338,8 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
       require(reply.slot && reply.slot <= slots.size(), "adapter slot");
       slots[reply.slot - 1].complete(fd);
     }
+    // Moving a socket invalidates its old poll index. Drain this snapshot first.
+    for (auto& s : slots) if (s.allocating) s.allocate(slots, channel);
   }
   for (auto& s : slots) s.retire();
 }

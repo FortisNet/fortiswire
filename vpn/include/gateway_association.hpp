@@ -4,6 +4,7 @@ struct Association {
   Socket socket;
   Endpoint ep;
   Assignment assignment;
+  unsigned local_slot;
   DeviceAdmission admission;
   bool product = false;
   std::string spki;
@@ -14,7 +15,7 @@ struct Association {
 
   Association(Socket&& sock, const Credentials& keys, unsigned slot,
               Endpoint::Handle listener = {nullptr, SSL_free})
-      : socket(std::move(sock)), ep(keys, socket, true, std::move(listener)), assignment(true, slot),
+      : socket(std::move(sock)), ep(keys, socket, true, std::move(listener)), assignment(true, slot), local_slot(slot),
         dual(keys.profile() == fortiswire::Profile::dual) {}
 
   void control(Time::time_point now, bool close = false) {
@@ -49,7 +50,7 @@ struct Association {
       if (ep.data_suite() == experimental::data_cipher)
         require(ep.bind_gateway(factory), "gateway key installation");
 #endif
-      state.emplace(true, now);
+      state.emplace(true, now, ep.extended());
       control(now);
       return false;
     }
@@ -87,7 +88,16 @@ struct Association {
       if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) return false;
       auto members = std::span(decoded.members).first(decoded.count);
       for (auto p : members) if (p.size() > inner_mtu) return false;
-      for (auto p : members) deliver_packet(tun, p);
+      for (auto p : members) {
+        if (local_slot == assignment.slot()) deliver_packet(tun, p);
+        else {
+          std::array<Byte, inner_mtu> translated;
+          std::copy(p.begin(), p.end(), translated.begin());
+          auto packet = std::span(translated).first(p.size());
+          map_host(packet, true, local_slot);
+          deliver_packet(tun, packet);
+        }
+      }
     }
     return false;
   }
@@ -95,7 +105,7 @@ struct Association {
   void transmit(int tun, Scratch& scratch, bool internet, bool finish, int budget) {
     auto frame = std::span(scratch).subspan<16 - single_header>();
     auto buf = frame.subspan<single_header, max_packet>();
-    const auto leased = lease_route(assignment.slot());
+    const auto leased = lease_route(local_slot);
     while (budget--) {
       require(state->valid(Time::now()) && ep.ready(), "expired");
       auto n = read(tun, buf.data(), buf.size());
@@ -110,6 +120,11 @@ struct Association {
       Route route{leased.destination, leased.source};
       if (internet && !exit_route(route, Bytes(buf).first(n), false)) continue;
       if (internet && finish) finish_tcp_checksum(buf.first(n));
+      if (local_slot != assignment.slot()) {
+        if (!route.permits(Bytes(buf).first(n))) continue;
+        map_host(buf.first(n), false, assignment.slot());
+        route.destination = lease_route(assignment.slot()).source;
+      }
       auto record = encode_single_in_place(frame.first(single_header + n), route);
       if (!record.empty()) require(ep.write(record), "packet send");
     }

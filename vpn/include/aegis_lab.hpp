@@ -117,11 +117,11 @@ class Records {
   int gateway_ = -1; // owned per epoch, never shared with a renewal
   bool sent_packet_ = false, received_packet_ = false;
  public:
-  bool bind_gateway(int control, int udp) {
+  bool bind_gateway(int control, int udp, bool extended) {
     if (control < 0 || tx_ != &keys_.server || next_ || seen_) return false;
     struct Request { Direction tx, rx; int32_t fd; uint32_t ms; };
     static_assert(sizeof(Request) == 72 && max_plain == 1435);
-    Request req{*tx_, *rx_, udp, 240000};
+    Request req{*tx_, *rx_, udp, extended ? 1200000u : 240000u};
     // The kernel is now the only sequence owner, even if installation fails.
     tx_ = rx_ = nullptr;
     OPENSSL_cleanse(&keys_, sizeof keys_);

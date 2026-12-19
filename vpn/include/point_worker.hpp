@@ -139,6 +139,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
                           (prefix + "ca.pem").c_str(), supervisor.private_key);
   std::optional<PeerCertificate> expected;
   if (!pinned) pinned = &expected.emplace((prefix + (server ? "client.pem" : "server.pem")).c_str());
+  const auto expiry_hint = adaptive::expiry(supervisor.admission);
+  if (!server && supervisor.mobile && expiry_hint) credentials.configure_listener(adaptive::configure);
   Endpoint ep(credentials, sock, server);
   handshake(ep, sock.fd(), supervisor.input);
   require(ep.authorized_peer(*pinned), "peer pin");
@@ -150,7 +152,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   Route reverse{route.destination, route.source};
   const auto start = Time::now();
   auto next = start;
-  PointState state(server, start);
+  PointState state(server, start, ep.extended(), ep.spread(), expiry_hint - std::time(nullptr));
   using Event = PointState::Event;
   alignas(16) std::array<Byte, 16384> scratch{};
   // Only the owner of a verified spare opts in. A delayed ACK can arrive

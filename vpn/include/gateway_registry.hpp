@@ -30,7 +30,7 @@ std::string read_file(const std::string& name, bool optional = false) {
   File file(fd);
   struct stat st{};
   require(!fstat(fd, &st) && S_ISREG(st.st_mode) && !st.st_uid && !(st.st_mode & 0022) &&
-          st.st_size > 0 && st.st_size <= 4096, "unsafe gateway file");
+          st.st_size > 0 && st.st_size <= ((name=="authority.bundle" || name=="authority-root.pub") ? 10000 : 4096), "unsafe gateway file");
   std::string data(st.st_size, 0);
   require(read(fd, data.data(), data.size()) == st.st_size && data.find('\0') == data.npos, "gateway read");
   return data;
@@ -60,20 +60,77 @@ void publish(int dir, const std::string& name, std::string_view value) {
           !rename(tmp, name.c_str()) && !fsync(dir), "persist gateway update");
 }
 
-#include "paid_leases.hpp"
-
-std::vector<std::string> config() {
+void enter_registry() {
   require(geteuid() == 0 && chdir(directory) == 0, "gateway state unavailable");
   struct stat st{};
   require(!lstat(directory, &st) && S_ISDIR(st.st_mode) && !st.st_uid &&
           (st.st_mode & 0777) == 0711, "gateway state permissions");
+}
+
+std::string trust_root() {
+  auto root = read_file("authority-root.pub",true);
+  if (!root.empty()) {
+    if (root.back()=='\n') root.pop_back();
+    require(digest(root) || (root.size()==5293 && root[64]=='\n' && digest(root.substr(0,64))),"invalid authority root");
+  }
+  return root;
+}
+
+int update_authority() {
+  enter_registry();
+  alarm(10);
+  std::string wire;
+  for (char c; std::cin.get(c);) {
+    require(wire.size()<10000 && c, "authority length");
+    wire+=c;
+  }
+  require(std::cin.eof(), "authority input");
+  File dir(open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  require(!flock(dir.fd,LOCK_EX), "authority lock");
+  const auto root = trust_root();
+  auto next = fortis::auth::VerifyAuthorityBundle(wire,root);
+  require(next && next->current(std::time(nullptr)), "invalid authority");
+  auto previous = read_file("authority.bundle",true);
+  if (wire == previous) return 0;
+  if (!previous.empty()) {
+    auto prior = fortis::auth::VerifyAuthorityBundle(previous,root);
+    // During a v1 -> v2 pin upgrade, use the old Ed25519 statement only
+    // as a revision floor. The incoming and active bundles need both signatures.
+    if (!prior && root.size()==5293 && previous.size()<=512)
+      prior = fortis::auth::AuthenticateAuthority(previous,root.substr(0,64));
+    require(prior && prior->revision < next->revision, "authority rollback");
+  }
+  publish(dir.fd,"authority.bundle",wire);
+  return 0;
+}
+
+std::optional<fortis::auth::Authority> authority;
+std::string active_bundle;
+std::string lease_file = "leases";
+
+void check_authority() {
+  if (authority) require(authority->current(std::time(nullptr)) &&
+    read_file("authority.bundle")==active_bundle, "restart for authority update");
+}
+
+#include "paid_leases.hpp"
+
+std::vector<std::string> config() {
+  enter_registry();
   std::istringstream in(read_file("gateway.conf"));
   std::vector<std::string> args;
   for (std::string token; in >> token;) args.push_back(token);
   admission_key.clear();
   access_key.clear();
   if (!args.empty() && args[0] == "token-exit") {
-    auto pin = read_file("admission.pub");
+    const auto anchor = trust_root();
+    active_bundle = read_file("authority.bundle",true);
+    if (!anchor.empty() || !active_bundle.empty()) {
+      authority = fortis::auth::VerifyAuthorityBundle(active_bundle,anchor);
+      require(authority && authority->current(std::time(nullptr)), "authority required");
+      lease_file = "leases." + std::to_string(authority->revision);
+    }
+    auto pin = authority ? "dual-v1 "+authority->admission : read_file("admission.pub");
     if (pin.back() == '\n') pin.pop_back();
     const bool dual = pin.starts_with("dual-v1 ");
     if (dual) pin.erase(0,8);
@@ -82,7 +139,7 @@ std::vector<std::string> config() {
     for (size_t i = 0; i < pin.size(); i += 2)
       admission_key.push_back(nibble(pin[i])*16 + nibble(pin[i+1]));
     if (dual) {
-      auto root = read_file("lease.pub");
+      auto root = authority ? "fortisauth-v1 "+authority->grant : read_file("lease.pub");
       if (root.back()=='\n') root.pop_back();
       require(root.starts_with("fortisauth-v1 "), "signed checkpoints required");
       root.erase(0,14);

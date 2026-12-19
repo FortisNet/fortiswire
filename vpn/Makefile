@@ -75,6 +75,11 @@ $(OUT)/fortis-link: src/link.cpp $(HEADERS) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
 
 .PHONY: fortiswired
+ifneq ($(FORTISAUTH_DEVICE_LIB),)
+FORTISAUTH_DIR ?= ../../fortisauth
+$(OUT)/fortiswired $(OUT)/admission $(OUT)/fortisauth: override CPPFLAGS += -DFW_SQISIGN_DEVICE -I$(FORTISAUTH_DIR)/include
+$(OUT)/fortiswired $(OUT)/admission $(OUT)/fortisauth: override LDLIBS += $(FORTISAUTH_DEVICE_LIB)
+endif
 fortiswired: $(OUT)/fortiswired
-$(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) | $(OUT)
+$(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) $(FORTISAUTH_DEVICE_LIB) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@

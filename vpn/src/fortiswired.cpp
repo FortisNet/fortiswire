@@ -1,3 +1,5 @@
+#include "fortisauth_authority.hpp"
+#include "local_routes.hpp"
 // Linux foreground supervisor for managed gateways and disposable point tests.
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
@@ -316,6 +318,7 @@ int main(int argc, char** argv) {
     alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
 #endif
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--authority-update") return registry::update_authority();
     if (argc == 2 && std::string_view(argv[1]) == "--leases") {
       registry::config();
       return registry::accept_leases();

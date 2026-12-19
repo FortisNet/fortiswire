@@ -3,16 +3,21 @@
 #include <netinet/tcp.h>
 
 namespace vpn::lab {
+enum class StreamGroup { normal, hybrid, classical_test };
 class StreamCredentials {
   std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(TLS_method()), SSL_CTX_free};
 
  public:
-  explicit StreamCredentials(const std::string& role) {
+  explicit StreamCredentials(const std::string& role, StreamGroup group=StreamGroup::normal) {
     auto* ctx = ctx_.get();
     require(ctx && SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION) == 1 &&
                 SSL_CTX_set_ciphersuites(ctx, "TLS_AES_128_GCM_SHA256") == 1 && SSL_CTX_set_num_tickets(ctx, 0) == 1,
             "stream suite");
+    // TLS 1.3 stream qualification only. A requested hybrid cannot fall back.
+    if (group!=StreamGroup::normal)
+      require(SSL_CTX_set1_groups_list(ctx,group==StreamGroup::hybrid ? "X25519MLKEM768" : "X25519")==1,
+              "required TLS group unavailable");
     verify_peers(ctx, role);
   }
   SSL* create() const { return SSL_new(ctx_.get()); }
@@ -74,6 +79,14 @@ class Stream {
   bool ready() const {
     return ssl_ && !retired_ && life_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
            SSL_get_verify_result(ssl_.get()) == X509_V_OK;
+  }
+  bool has_hybrid_group() const {
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+    const auto* name = ready() ? SSL_get0_group_name(ssl_.get()) : nullptr;
+    return name && std::string_view(name)=="X25519MLKEM768";
+#else
+    return false;
+#endif
   }
   bool step() {
     if (!ssl_ || retired_) return false;
