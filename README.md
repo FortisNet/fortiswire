@@ -70,6 +70,10 @@ CMake consumers can use `find_package(FortisWire CONFIG REQUIRED)` and link `For
 
 Keep the fortiswire, node-os and vpn repositories side by side for cross-project tests. The [kernel directory](kernel) is the source of truth. Node OS vendors the five build inputs at a reviewed Git revision and verifies their SHA-256 manifest offline. An OS update can advance the pin without fetching code during kernel compilation. The [gateway service](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire) stays in Node OS.
 
+## Adaptive session renewal preview
+
+The [renewal guide](docs/adaptive-renewal.md) describes the opt-in implementation on `feature/local-gateway-registry`. Quiet sessions can target 870–900 seconds between handshakes. Busy sessions renew earlier. The record budget and 65-second revocation freshness limit stay in force. This preview requires coordinated client, account, gateway and kernel updates.
+
 ## Documentation
 
 [Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
