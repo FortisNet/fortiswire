@@ -64,3 +64,84 @@ The extracted kernel matched the build byte for byte. The kernel version string 
 * The Flutter Android ARM64 emulator paired through the live account service using a passkey-approved registry entry. The initial API role lacked read access to `product_eligible`. After applying the grant in `deploy/london.sql`, activation succeeded with a 3,600-second JWT. The temporary identity was revoked and withdrawal event 531 was delivered. Check both publisher and API roles in any future migration.
 
 These checks do not establish live gateway cutover, renewal under sustained traffic or end-to-end failover latency. Record those outcomes separately from simulated timing.
+
+## London rolling upgrade and live qualification, 19 December 2026 UTC
+
+London 02 (157.245.44.97) rebooted first. London 01 (138.68.172.190) stayed online until the directory listed both nodes as ready and the London 02 monitor confirmed forwarding, DNS and internet egress. Then London 01 rebooted. On each host the new boot ID, kernel command line marker `fortiswire.revision=r3`, on-disk kernel hash and running gateway executable matched the deployment plan. Both hosts retained their prior boot menu entries, kernel and worker backups. The recovery path was preserved but no live rollback was attempted.
+
+### Renewal
+
+The Flutter release build ran on an isolated Android 35 ARM64 emulator with a temporary passkey-approved identity. The UI reported AEGIS-128L. An independent Android app checked the VPN route and used HTTPS to read the source IP observed by Cloudflare. Between 00:51:02 and 01:07:08, all 68 checks returned London 01. Median request time was 221 ms, range 198–321 ms. Sampling was about every 28 seconds initially and every 3–4 seconds near renewal.
+
+After recovery at approximately 00:50:57, the active UDP socket changed at 01:05:41.5 on the emulator clock, about 885 seconds later. Both old and replacement sockets were visible together before the old socket closed. The VPN interface index stayed at 18. London 02 standby verification completed at 01:05:43.7. These observations support adaptive traffic-session renewal. They cannot rule out loss between samples. The separate hourly JWT renewal was outside this run.
+
+### Two distinct failure modes
+
+For silent loss, the test dropped inbound UDP from the active gateway on port 41230 inside the emulator. The timer started just before rule insertion. Promotion time ends at the Android standby promotion event. HTTPS recovery ends when the independent app wrote the expected new exit IP result. Rebuild time runs from promotion to verification of a new standby. The logs do not isolate the failure detector alone. No gateway was stopped during fault injection.
+
+| Direction | Trial | Promotion (ms) | HTTPS recovery (ms) | Standby rebuild (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 01 → 02 | 1 | 539 | 736 | 1,667 |
+| 01 → 02 | 2 | 1,027 | 1,400 | 2,770 |
+| 01 → 02 | 3 | 727 | 1,054 | 3,476 |
+| 01 → 02 | 4 | 135 | 494 | 3,475 |
+| 02 → 01 | 1 | 358 | 718 | 3,469 |
+| 02 → 01 | 2 | 738 | 1,092 | 3,673 |
+| 02 → 01 | 3 | 737 | 1,093 | 3,677 |
+| 02 → 01 | 4 | 863 | 1,122 | 1,669 |
+
+Two earlier outbound UDP drop tests caused the Android worker to report a DTLS write failure. The previous standby socket did not survive. Internet recovery succeeded in both directions. Host-side elapsed times were 1,998 ms forward and 2,340 ms reverse, including ADB orchestration. The HTTPS probe itself reported 1,622 ms and 2,001 ms. The sub-two-second goal remains open for that failure mode. These trials do not qualify physical cellular handovers.
+
+The initial build needed three attempts to install a fresh client credential. The emulator was approximately 757 ms behind the host. Trial 4 in each direction used a build that retries local validation on a certificate that is not yet valid. Two reactivations succeeded on the first request with that build. Clock offset is a plausible cause of the earlier failures. The original app did not report the exact validation exception.
+
+The temporary account was deactivated, sessions and passkey removed and device revoked. Both gateways acknowledged withdrawal event 532. The subsequent HTTPS probe timed out and the app showed traffic blocked. The test removed its packet filters, disconnected the VPN, cleared the emulator app data and stopped the emulator.
+
+### Android hourly renewal and terminal write errors, 19 December 2026
+
+A Flutter Android ARM64 release build ran on FortisLab against both London
+gateways. The account issued an adaptive product proof at 01:14:50 UTC
+for 3,600 seconds. The final build reused this credential following an
+app update. At 02:10:05 UTC the issuer linked a successor to the original
+proof and the same device, with 284.6 seconds left. The device file changed
+at 02:10:06. The successor ended at 02:44:45, capped by the test contract.
+This tests one real hourly renewal, without advancing clocks.
+
+From 01:18:12 through 02:15:25, all 165 sampled HTTPS requests returned a
+London IP. The first 116 matched London 01. The other 49 were flagged by
+the fixed London 01 expectation because they returned London 02. At
+02:07:38 the controller promoted London 02 without an injected fault or
+logged terminal write. That preceded JWT renewal by about 127 seconds.
+The release logs cannot distinguish real transient loss from a false
+promotion. No switch back was forced during sampling. Ten checks ran
+after the original proof expired. Periodic checks cannot rule out gaps
+between samples.
+
+After expiry we ran two more round trips with outbound UDP drops and one
+with inbound drops. Each promotion was followed by fresh standby admission.
+The second round trip therefore exercised replacements admitted after
+expiry at both gateways. The following ranges include four earlier hard
+and two earlier silent trials per direction on the same final build.
+
+| Fault and direction | Trials | Write log (ms) | Promotion (ms) | Verified HTTPS (ms) | Rebuild (ms) |
+|---|---:|---:|---:|---:|---:|
+| Outbound 01 → 02 | 6 | 6–43 | 30–79 | 438–619 | 4,079–4,333 |
+| Outbound 02 → 01 | 6 | 8–20 | 29–66 | 515–560 | 4,119–4,336 |
+| Inbound 01 → 02 | 3 | — | 652–939 | 1,036–1,195 | 1,463–3,472 |
+| Inbound 02 → 01 | 3 | — | 506–666 | 1,022–1,099 | 2,564–3,674 |
+
+Times start immediately before emulator firewall insertion, except rebuild
+which starts at promotion and ends at the next standby verification.
+The terminal write log approximates detection. Silent detection was not
+separately instrumented. HTTPS includes starting the independent probe
+and checking the expected exit IP. Earlier host-side timings included
+ADB overhead, so direct percentage comparisons would be misleading.
+
+In a separate pair, the first fault recovered in 540 ms. A second
+outbound fault 1,629 ms after promotion hit before rebuild and recovered
+in 959 ms through fresh admission. This is one observation. Physical
+cellular handovers and sustained repeated faults remain unqualified.
+
+Both gateways acknowledged withdrawal 533. The probe timed out and the
+app reported traffic blocked. No eligible test grants, active devices,
+account sessions or passkeys remained. Test filters and app data were
+cleared and the emulator was stopped.
