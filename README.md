@@ -70,9 +70,13 @@ CMake consumers can use `find_package(FortisWire CONFIG REQUIRED)` and link `For
 
 Keep the fortiswire, node-os and vpn repositories side by side for cross-project tests. The [kernel directory](kernel) is the source of truth. Node OS vendors the five build inputs at a reviewed Git revision and verifies their SHA-256 manifest offline. An OS update can advance the pin without fetching code during kernel compilation. The [gateway service](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire) stays in Node OS.
 
-## Adaptive session renewal preview
+## Default direct VPN profile
 
-The [renewal guide](docs/adaptive-renewal.md) describes the opt-in implementation on `feature/local-gateway-registry`. Quiet sessions can target 870–900 seconds between handshakes. Busy sessions renew earlier. The record budget and 65-second revocation freshness limit stay in force. This preview requires coordinated client, account, gateway and kernel updates.
+**New direct VPN enrollments in the staged client use SQIsign-V by default.** The app signs its P-256 public key once with SQIsign-V. The account owner approves the binding with a passkey. The gateway verifies the binding and matches it to the signed account token. This adds a post-quantum signature to enrollment without a SQIsign operation on every packet.
+
+The online account signature and live P-256 proof still matter. Copying a reusable binding does not prove that the sender currently holds the SQIsign key. The UDP tunnel still uses classical ephemeral key exchange, so this profile does not provide post-quantum confidentiality for recorded VPN traffic.
+
+[Adaptive renewal](docs/adaptive-renewal.md) is enabled by default for compatible direct clients and gateways. Quiet sessions can target 870–900 seconds between handshakes. Busy sessions renew earlier. The record budget and 65-second revocation freshness limit stay in force. This profile requires coordinated client, account, gateway and kernel updates.
 
 ## Documentation
 
