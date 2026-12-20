@@ -1,5 +1,5 @@
 """Offline Linux qualification only. Run inside the two networkless containers."""
-import fcntl, os, socket, struct, subprocess, sys
+import time, fcntl, os, socket, struct, subprocess, sys
 
 def isolated():
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as control:
@@ -28,6 +28,32 @@ def echo():
     udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
     udp.settimeout(2)
     for cmd in sys.stdin:
+        if cmd.strip()=='dns':
+            assert socket.gethostbyname('agent.test.')=='203.0.113.42'
+            print('dns',flush=True)
+            continue
+        if cmd.strip()=='alternate':
+            udp.settimeout(.25)
+            udp.sendto(os.urandom(32),('8.8.8.8',53))
+            try: udp.recv(512)
+            except socket.timeout: pass
+            else: raise AssertionError("unmanaged DNS")
+            udp.settimeout(2)
+            print('blocked',flush=True)
+            continue
+        if cmd.strip()=='probe':
+            start=time.monotonic()
+            udp.settimeout(.025)
+            while time.monotonic()-start<3:
+                data=os.urandom(100)
+                udp.sendto(data,('1.1.1.1',40001))
+                try:
+                    if udp.recv(512)==data:break
+                except socket.timeout:pass
+            else:raise AssertionError("failover timeout")
+            udp.settimeout(2)
+            print(time.monotonic(),flush=True)
+            continue
         payload=os.urandom(100)
         try:
             udp.sendto(payload,('1.1.1.1',40001))
@@ -51,22 +77,59 @@ def controller():
     conn.close()
     listen.close()
     os.unlink('/bus/tun')
-    rows=open('fixture').read().splitlines()
-    gateway=subprocess.Popen(['/out/agent_gateway'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-    gateway.stdin.write(rows[2]+'\n')
-    gateway.stdin.close()
-    port=int(gateway.stdout.readline())
+    case=int(sys.argv[4])
+    args=['fortiswire-agent',sys.argv[2],sys.argv[3],'GB']
+    tickets=[]
+    for directory in (['.','standby'] if case in (4,5) else ['.']):
+        rows=open(directory+'/fixture').read().splitlines()
+        gateway=subprocess.Popen(['/out/agent_gateway'],cwd=directory,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        gateway.stdin.write(rows[2]+'\n')
+        gateway.stdin.close()
+        port=int(gateway.stdout.readline())
+        args+=['127.0.0.1',str(port)]
+        if directory=='.':
+            args+=['1']
+            open('/tmp/port','w').write(str(port))
+            open('/tmp/primary','w').write(str(gateway.pid))
+        else:
+            open('/tmp/secondary','w').write(str(gateway.pid))
+        tickets.append(rows[5])
+    if case in (6,7,8):
+        signer=socket.socket(socket.AF_UNIX)
+        signer.bind('/tmp/signer')
+        signer.listen()
+        print('signer',flush=True)
+        session,_=signer.accept()
+        signing=fcntl.fcntl(session,fcntl.F_DUPFD_CLOEXEC,20)
+        args+=['--renew']
     r,w=os.pipe()
-    os.write(w,(rows[5]+'\n').encode())
+    os.write(w,('\n'.join(tickets)+'\n').encode())
     os.close(w)
     r=fcntl.fcntl(r,fcntl.F_DUPFD_CLOEXEC,10)
     os.dup2(tun,3,inheritable=True)
     os.dup2(r,4,inheritable=True)
-    os.execv('/out/fortiswire-agent',['fortiswire-agent',sys.argv[2],sys.argv[3],'GB','127.0.0.1',str(port),'1'])
+    if case in (6,7,8):os.dup2(signing,5,inheritable=True)
+    os.execv('/out/fortiswire-agent',args)
+
+def relay():
+    sock=socket.socket(socket.AF_UNIX)
+    sock.connect('/tmp/signer')
+    for request in sock.makefile():
+        print(request.strip(),flush=True)
+        sock.sendall((input()+'\n').encode())
 
 if sys.argv[1]=='workload':
     workload()
 elif sys.argv[1]=='echo':
     echo()
+elif sys.argv[1]=='restart':
+    os.environ['TEST_REBIND']=open('/tmp/port').read()
+    r,w=os.pipe()
+    os.write(w,(open('fixture').read().splitlines()[2]+'\n').encode())
+    os.close(w)
+    os.dup2(r,0)
+    os.execv('/out/agent_gateway',['agent_gateway'])
+elif sys.argv[1]=='relay':
+    relay()
 else:
     controller()

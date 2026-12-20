@@ -1,5 +1,6 @@
 // Trusted init for a dedicated --network none workload container.
 // The only privileged operations happen before executing the workload.
+#include "dns.hpp"
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdio>
@@ -30,6 +31,7 @@ sockaddr ipv4(const char* addr) {
 }
 int main(int argc,char** argv) {
   check(argc>=3 && argv[2][0]=='/',"usage: fortiswire-isolate TUN_IPV4 /absolute/workload [args...]");
+  check(vpn::agent::DnsPolicy{}.configured_correctly(),"managed DNS configuration");
   const auto address=ipv4(argv[1]);
   check(!prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0) && !close_range(3,~0U,0),"inherited descriptors");
   int ctl=socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC,0);

@@ -88,9 +88,9 @@ $(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) $(FORTISAUTH_DEVICE_LIB) | $(
 .PHONY: agent
 AGENT_SDK ?= ../../fortisauth/include
 agent: $(OUT)/fortiswire-agent $(OUT)/fortiswire-isolate
-$(OUT)/fortiswire-agent: agent/controller.cpp agent/meter.hpp $(HEADERS) $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+$(OUT)/fortiswire-agent: agent/controller.cpp agent/dns.hpp agent/renewal.hpp agent/meter.hpp $(HEADERS) $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
 	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
-$(OUT)/agent_meter: tests/agent_meter.cpp agent/meter.hpp $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+$(OUT)/agent_meter: tests/agent_meter.cpp agent/dns.hpp agent/meter.hpp $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
 	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
-$(OUT)/fortiswire-isolate: agent/isolate.cpp | $(OUT)
+$(OUT)/fortiswire-isolate: agent/isolate.cpp agent/dns.hpp | $(OUT)
 	$(CXX) $(CXXFLAGS) -std=c++23 $< -o $@

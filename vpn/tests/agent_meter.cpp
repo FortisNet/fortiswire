@@ -1,5 +1,6 @@
 #include "../agent/meter.hpp"
 #include <cstdlib>
+#include "../agent/dns.hpp"
 using namespace std::chrono_literals;
 int main() {
   const std::chrono::steady_clock::time_point t{};
@@ -15,4 +16,21 @@ int main() {
   check(m.admit(1499,true,t+10s));
   check(!m.admit(1,false,t+20s));
   check(m.up==2899 && m.down==101 && !m.remaining() && m.dropped==5);
+  m.renew({120,3000,9999},t+21s);
+  check(m.remaining()==9999 && m.up==2899 && m.down==101 && m.dropped==5);
+  setenv("FORTISWIRE_AGENT_DNS","1.1.1.1",1);
+  vpn::agent::DnsPolicy dns;
+  for(unsigned char proto:{6,17}){
+    std::array<unsigned char,28> pkt{};
+    pkt[0]=0x45;pkt[9]=proto;pkt[23]=53;
+    check(!dns.permits(pkt,true));
+    std::fill_n(pkt.begin()+16,4,1);
+    check(dns.permits(pkt,true));
+    pkt[21]=53;
+    check(!dns.permits(pkt,false));
+    std::fill_n(pkt.begin()+12,4,1);
+    check(dns.permits(pkt,false));
+    pkt[6]=0x20;
+    check(!dns.permits(pkt,true));
+  }
 }

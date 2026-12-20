@@ -17,6 +17,14 @@ public:
   explicit Meter(fortis::auth::agent::Lease limits,Time start)
     :last_(start),rate_(limits.bytes_per_second),capacity_(std::max<uint64_t>(1500,rate_/10)),
      tokens_(capacity_),remaining_(limits.bytes){}
+  void renew(fortis::auth::agent::Lease limits,Time now){
+    rate_=limits.bytes_per_second;
+    capacity_=std::max<uint64_t>(1500,rate_/10);
+    tokens_=std::min(tokens_,capacity_);
+    last_=now;
+    fraction_=0;
+    remaining_=limits.bytes;
+  }
   bool admit(size_t size,bool outbound,Time now) {
     using namespace std::chrono;
     if(now>last_) {
