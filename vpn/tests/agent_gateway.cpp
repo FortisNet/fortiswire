@@ -22,7 +22,7 @@ std::array<std::string, max_devices> loaded;
 #include "gateway_association.hpp"
 // Loopback-only test peer. It echoes UDP packets entirely within the fixture.
 int main()try{
-  alarm(150);
+  alarm(1200);
   std::string key;
   require(bool(std::cin>>key) && key.size()==64,"key");
   for(size_t i=0;i<64;i+=2)registry::access_key.push_back(std::stoul(key.substr(i,2),nullptr,16));

@@ -1,8 +1,13 @@
 #include "../agent/meter.hpp"
 #include <cstdlib>
+#include "../agent/health.hpp"
 #include "../agent/dns.hpp"
 using namespace std::chrono_literals;
 int main() {
+  static_assert(!vpn::agent::silent(1550ms, 3s));
+  static_assert(vpn::agent::silent(1551ms, 2s));
+  static_assert(!vpn::agent::silent(2s, 30ms));
+  static_assert(vpn::agent::silent(4501ms, 30ms));
   const std::chrono::steady_clock::time_point t{};
   vpn::agent::Meter m({60,1500,3000},t);
   auto check=[](bool ok){if(!ok)std::abort();};

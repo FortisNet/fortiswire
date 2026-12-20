@@ -53,6 +53,15 @@ $(OUT)/libaegis.a: $(AEGIS_SRC) $(wildcard $(AEGIS_DIR)/src/*/*.h) | $(OUT)
 	mkdir -p $(OUT)/aegis-objects
 	cd $(OUT)/aegis-objects && $(CC) -O3 -I$(abspath $(AEGIS_DIR))/src/include -c $(abspath $(AEGIS_SRC))
 	$(AR) rcs $@ $(OUT)/aegis-objects/*.o
+$(OUT)/fortiswire-agent $(OUT)/agent_gateway: $(OUT)/libaegis.a
+$(OUT)/fortiswire-agent $(OUT)/agent_gateway: override CPPFLAGS += -I$(AEGIS_DIR)/src/include
+$(OUT)/fortiswire-agent $(OUT)/agent_gateway: override LDLIBS += $(OUT)/libaegis.a
+ifeq ($(AGENT_LOOPBACK),1)
+$(OUT)/fortiswire-agent: override CPPFLAGS += -DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS
+else
+$(OUT)/fortiswire-agent: override CPPFLAGS += -DFW_AEGIS_MANAGED
+endif
+$(OUT)/agent_gateway: override CPPFLAGS += -DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS
 $(OUT)/fortis-link: $(OUT)/libaegis.a
 $(OUT)/fortis-link: override CPPFLAGS += -DFW_AEGIS_MANAGED -I$(AEGIS_DIR)/src/include
 $(OUT)/fortis-link: override LDLIBS += $(OUT)/libaegis.a
@@ -88,9 +97,9 @@ $(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) $(FORTISAUTH_DEVICE_LIB) | $(
 .PHONY: agent
 AGENT_SDK ?= ../../fortisauth/include
 agent: $(OUT)/fortiswire-agent $(OUT)/fortiswire-isolate
-$(OUT)/fortiswire-agent: agent/controller.cpp agent/dns.hpp agent/renewal.hpp agent/meter.hpp $(HEADERS) $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
-	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
-$(OUT)/agent_meter: tests/agent_meter.cpp agent/dns.hpp agent/meter.hpp $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+$(OUT)/fortiswire-agent: agent/controller.cpp agent/health.hpp agent/transport.hpp agent/products.hpp agent/dns.hpp agent/renewal.hpp agent/meter.hpp $(HEADERS) $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 agent/controller.cpp $(LDLIBS) -o $@
+$(OUT)/agent_meter: tests/agent_meter.cpp agent/health.hpp agent/dns.hpp agent/meter.hpp $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
 	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
 $(OUT)/fortiswire-isolate: agent/isolate.cpp agent/dns.hpp | $(OUT)
 	$(CXX) $(CXXFLAGS) -std=c++23 $< -o $@

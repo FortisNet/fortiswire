@@ -84,6 +84,10 @@ class Credentials {
   fortiswire::Profile profile() const { return profile_; }
   Suite policy() const { return policy_; }
   BufferMode mode() const { return mode_; }
+  void use_client_certificate(X509* certificate) {
+    require(certificate && SSL_CTX_use_certificate(ctx_.get(),certificate)==1 &&
+            SSL_CTX_check_private_key(ctx_.get())==1,"replacement client certificate");
+  }
   void configure_listener(void (*configure)(SSL_CTX*)) { configure(ctx_.get()); }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };

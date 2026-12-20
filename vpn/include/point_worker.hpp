@@ -79,6 +79,7 @@ struct Supervisor {
 #endif
   bool rapid_controls = false;
   std::string_view admission{}; // borrowed for this synchronous transfer only
+  X509* renewed_certificate = nullptr; // borrowed during transfer
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -137,6 +138,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   const auto& prefix = supervisor.directory;
   Credentials credentials(prefix + (server ? "server" : "client"), device_suites(), BufferMode::compact, profile,
                           (prefix + "ca.pem").c_str(), supervisor.private_key);
+  if (!server && supervisor.renewed_certificate) credentials.use_client_certificate(supervisor.renewed_certificate);
   std::optional<PeerCertificate> expected;
   if (!pinned) pinned = &expected.emplace((prefix + (server ? "client.pem" : "server.pem")).c_str());
   const auto expiry_hint = adaptive::expiry(supervisor.admission);
