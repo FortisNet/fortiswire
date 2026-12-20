@@ -1,3 +1,4 @@
+#include "trial_receipt.hpp"
 #include "local_routes.hpp"
 // Run with disposable credentials and the account publisher's public test ticket.
 #include "point_worker.hpp"
@@ -70,6 +71,9 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
     catch (const std::exception&) {}
   });
   bool accepted=false, rejected=false, received=false;
+  const bool check_receipt = expected && product;
+  if (check_receipt && !trial::signer.key)
+    trial::signer.key.reset(EVP_PKEY_Q_keygen(nullptr,nullptr,"ED25519"));
   Scratch scratch{};
   auto until=Time::now()+5s;
   Pool pool;
@@ -79,6 +83,18 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
     while (Time::now()<until && !received) {
       pollfd f[]{{remote.socket.fd(),POLLIN,0},{ctl.fd[0],POLLIN,0},{sink.fd[0],POLLIN,0}};
       require(poll(f,3,10)>=0,"poll");
+      pollfd reply{tun.fd[0],POLLIN,0};
+      if (check_receipt && poll(&reply,1,0)==1) {
+        require(read(tun.fd[0],scratch.data(),scratch.size())==ssize_t(trial::packet_size),"receipt size");
+        Route back{trial::endpoint,lease_route(test_slot).source};
+        require(back.permits(Bytes(scratch).first(trial::packet_size)) &&
+          !std::memcmp(scratch.data()+28,pool.writable(2).data()+28,40) &&
+          !std::memcmp(scratch.data()+68,remote.admission.product_id.data(),32),"receipt binding");
+        std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
+        require(ctx && EVP_DigestVerifyInit(ctx.get(),nullptr,nullptr,nullptr,trial::signer.key.get())==1 &&
+          EVP_DigestVerify(ctx.get(),scratch.data()+100,64,scratch.data()+28,72)==1,"receipt signature");
+        require(write(tun.fd[0],packet.data(),128)==128,"send after receipt");
+      }
       if (f[0].revents || remote.wake<=Time::now()) {
         if (remote.advance(f[0].revents,pin,scratch,accepted ? sink.fd[1] : -1,true)) {
           require(remote.ep.extended()==(product && adaptive::expiry(ticket)>0),"JWT session negotiation");
@@ -95,7 +111,14 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
           require(read(ctl.fd[0],&slot,1)==1 && unsigned(slot)==test_slot,"assigned slot");
           require(write(ctl.fd[0],"G",1)==1,"grant");
         }
-        if (signal=='R') require(write(tun.fd[0],packet.data(),128)==128,"send");
+        if (signal=='R' && check_receipt) {
+          synthetic(pool,2,trial::packet_size,Route{lease_route(test_slot).source,trial::endpoint});
+          auto& probe=pool.writable(2);
+          write16(probe,22,trial::port);
+          std::memcpy(probe.data()+28,"FWTRIAL1",8);
+          std::fill(probe.begin()+68,probe.begin()+trial::packet_size,0);
+          require(write(tun.fd[0],probe.data(),trial::packet_size)==ssize_t(trial::packet_size),"probe");
+        } else if (signal=='R') require(write(tun.fd[0],packet.data(),128)==128,"send");
       }
       if (f[2].revents) {
         if (!local) {

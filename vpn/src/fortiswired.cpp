@@ -1,3 +1,4 @@
+#include "trial_receipt.hpp"
 #include "fortisauth_authority.hpp"
 #include "local_routes.hpp"
 // Linux foreground supervisor for managed gateways and disposable point tests.

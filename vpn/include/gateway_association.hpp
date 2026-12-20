@@ -7,6 +7,7 @@ struct Association {
   unsigned local_slot;
   DeviceAdmission admission;
   bool product = false;
+  Time::time_point next_receipt{};
   std::string spki;
   std::optional<PointState> state;
   Time::time_point timeout = Time::now() + 6s, wake{};
@@ -89,6 +90,15 @@ struct Association {
       auto members = std::span(decoded.members).first(decoded.count);
       for (auto p : members) if (p.size() > inner_mtu) return false;
       for (auto p : members) {
+        if (internet && product && trial::Signer::addressed(p)) {
+          if (now >= next_receipt && admission.valid(std::time(nullptr))) {
+            next_receipt = now + 500ms;
+            trial::Reply reply{};
+            auto record = trial::signer.answer(p, admission.product_id, reply);
+            if (!record.empty()) require(ep.write(record), "trial confirmation");
+          }
+          continue;
+        }
         if (local_slot == assignment.slot()) deliver_packet(tun, p);
         else {
           std::array<Byte, inner_mtu> translated;

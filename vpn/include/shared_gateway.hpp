@@ -258,6 +258,8 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   std::optional<Credentials> product_keys;
   if (registry::product_pool) {
     require(internet && registry::managed,"product gateway");
+    if (const auto* path = std::getenv("FW_TRIAL_RECEIPT_KEY"))
+      trial::signer.load(path);
     product_keys.emplace("server", device_suites(), BufferMode::compact, keys.profile(),
                          "product-ca.pem", nullptr, factory);
     product_keys->configure_listener(RoamingCookie::configure);

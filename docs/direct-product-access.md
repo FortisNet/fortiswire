@@ -2,6 +2,8 @@
 
 This page describes local-v1 for Android, iOS and macOS. London results below cover the earlier build. Existing enrolled clients and monitors keep their original paths. The kernel encrypts and forwards traffic after the userspace gateway admits a device. The kernel never receives a JWT or an account signing key.
 
+Device-first trial activation adds a [signed gateway confirmation](trial-receipts.md) to the first successful exit. The existing admission protocol remains unchanged.
+
 ## Device and gateway flow
 
 1. Approve the new device revision with an account passkey. Initial sign-in and issuance need connectivity. Android creates a non-exportable P-256 signing key. The app requests a one-time challenge from the account service and signs the device proof with that key.
