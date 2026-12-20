@@ -82,4 +82,4 @@ The online account signature and live P-256 proof still matter. Copying a reusab
 
 The [local-v1 gateway guide](docs/direct-product-access.md) covers independent IPv4 route allocation, admission, signed authority updates and staging limits.
 
-[Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Headless agents and network isolation](docs/headless-agents.md) · [Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -83,3 +83,14 @@ endif
 fortiswired: $(OUT)/fortiswired
 $(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) $(FORTISAUTH_DEVICE_LIB) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+
+# Linux only. Run the isolation helper inside a dedicated network namespace.
+.PHONY: agent
+AGENT_SDK ?= ../../fortisauth/include
+agent: $(OUT)/fortiswire-agent $(OUT)/fortiswire-isolate
+$(OUT)/fortiswire-agent: agent/controller.cpp agent/meter.hpp $(HEADERS) $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
+$(OUT)/agent_meter: tests/agent_meter.cpp agent/meter.hpp $(AGENT_SDK)/fortisauth/agent*.hpp | $(OUT)
+	$(CXX) $(CPPFLAGS) -I$(AGENT_SDK) $(CXXFLAGS) -std=c++23 $< $(LDLIBS) -o $@
+$(OUT)/fortiswire-isolate: agent/isolate.cpp | $(OUT)
+	$(CXX) $(CXXFLAGS) -std=c++23 $< -o $@
