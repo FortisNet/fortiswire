@@ -258,6 +258,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   std::optional<Credentials> product_keys;
   if (registry::product_pool) {
     require(internet && registry::managed,"product gateway");
+    trial::configure(std::getenv("FW_TRIAL_ENV"),std::getenv("FW_TRIAL_ACCOUNT_IP"),std::getenv("FW_TRIAL_DIRECTORY_IP"));
     if (const auto* path = std::getenv("FW_TRIAL_RECEIPT_KEY"))
       trial::signer.load(path);
     product_keys.emplace("server", device_suites(), BufferMode::compact, keys.profile(),
