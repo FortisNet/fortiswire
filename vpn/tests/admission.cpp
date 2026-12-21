@@ -240,7 +240,13 @@ int main(int argc, char** argv) {
     std::array<Byte,40> test{};
     test[0]=0x45; test[9]=6; write16(test,2,test.size()); write16(test,22,443);
     require(!trial::permitted(test,true),"ordinary HTTPS blocked");
-    std::copy(trial::endpoint.begin(),trial::endpoint.end(),test.begin()+16);
+    trial::configure("production","1.1.1.4","1.1.1.5");
+    require(trial::endpoint==trial::account,"probe follows configuration");
+    require(trial::account==std::array<Byte,4>{1,1,1,4} &&
+            trial::directory==std::array<Byte,4>{1,1,1,5},"configured HTTPS endpoints");
+    std::copy(trial::directory.begin(),trial::directory.end(),test.begin()+16);
+    require(trial::permitted(test,true),"directory HTTPS");
+    std::copy(trial::account.begin(),trial::account.end(),test.begin()+16);
     require(trial::permitted(test,true),"account HTTPS");
     test[6]=0x20;
     require(!trial::permitted(test,true),"no fragments");
@@ -261,10 +267,14 @@ int main(int argc, char** argv) {
     attempt(setup,true,true,31,body);
     test_slot = saved;
     bool refused=false;
-    try {trial::configure("tester","159.65.209.165","192.0.2.9");}
+    try {trial::configure("production","192.0.2.9","192.0.2.9");}
+    catch (const std::runtime_error&) {refused=true;}
+    require(refused,"duplicate services refused");
+    refused=false;
+    try {trial::configure("tester","1.1.1.4","1.1.1.7","1.1.1.4","1.1.1.5");}
     catch (const std::runtime_error&) {refused=true;}
     require(refused,"production endpoint refused");
-    trial::configure("tester","198.51.100.2","198.51.100.3");
+    trial::configure("tester","1.1.1.6","1.1.1.7","1.1.1.4","1.1.1.5");
     test[6]=0;
     require(!trial::permitted(test,true),"production HTTPS blocked");
     std::copy(trial::account.begin(),trial::account.end(),test.begin()+16);
@@ -289,6 +299,8 @@ int main(int argc, char** argv) {
     require(trial::permitted(dns,true),"empty EDNS");
     dns.back()=1;
     require(!trial::permitted(dns,true),"DNS extra data rejected");
+    trial::configure(nullptr,nullptr,nullptr);
+    require(!trial::permitted(test,false),"no implicit service endpoints");
     registry::access_key.clear();
     attempt(pair,false);
   }

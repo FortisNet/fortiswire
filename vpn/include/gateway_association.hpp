@@ -77,7 +77,7 @@ struct Association {
         case PointState::Event::none: break;
       }
     } else if (tun >= 0 && state->active()) {
-      if (admission.restricted && !internet) return false;
+      if (admission.restricted && (!internet || !trial::configured)) return false;
       if (dual && data.size() > single_header && data[single_header] >> 4 == 6) {
         if (admission.restricted) return false;
         auto packet = decode_v6(data, assignment.slot(), true);

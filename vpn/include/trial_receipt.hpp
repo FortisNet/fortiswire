@@ -1,5 +1,5 @@
 #pragma once
-#include "record.hpp"
+#include "exit_route.hpp"
 #include <openssl/pem.h>
 #include <memory>
 #include <arpa/inet.h>
@@ -11,32 +11,48 @@
 namespace vpn::trial {
 // This endpoint is intercepted only inside a decoded product tunnel. There
 // is no public listener. Never sign data supplied as a product identifier.
-inline std::array<Byte,4> endpoint{159,65,209,165};
+inline std::array<Byte,4> endpoint{};
 constexpr uint16_t port = 41972;
 constexpr size_t payload = 136, packet_size = 28 + payload;
 using Reply = std::array<Byte, single_header + packet_size>;
 // No generic DNS or IPv6 forwarding during verification. Egress is limited
 // to the two service addresses. The DNS question must be the entire payload.
 constexpr std::array<Byte,4> resolver{1,1,1,1};
-inline std::array<Byte,4> account=endpoint, directory{68,183,255,177};
-inline std::string accountName="\007account\011fortisnet\002io", directoryName="\003vpn\011fortisnet\002io";
+using Address = std::array<Byte,4>;
+inline Address account{}, directory{};
+inline std::string accountName, directoryName;
+inline bool configured = false;
 
-// Called once by the supervisor before workers start. Separate issuer keys
-// and gateway CAs are also required for each isolated fleet.
-inline void configure(const char* env, const char* api, const char* catalog) {
+// Called once before starting workers. Isolated fleets must also supply
+// the current production deny list. Never bypass the ordinary exit policy.
+inline void configure(const char* env, const char* api, const char* catalog,
+                      const char* live_api=nullptr, const char* live_catalog=nullptr) {
+  configured=false;
   if (!env && !api && !catalog) return;
   const std::string tier=env?env:"";
-  std::array<Byte,4> a{}, d{};
-  if ((tier!="tester" && tier!="review") || !api || !catalog ||
-      inet_pton(AF_INET,api,a.data())!=1 || inet_pton(AF_INET,catalog,d.data())!=1 ||
-      a==account || a==directory || d==account || d==directory || a==d)
-    throw std::runtime_error("invalid isolated trial endpoints");
-  account=a; directory=d; endpoint={192,0,2,1};
-  accountName="\016account-"+tier+"\011fortisnet\002io";
-  directoryName="\012vpn-"+tier+"\011fortisnet\002io";
+  const bool production=tier=="production";
+  const auto parse=[](const char* value){
+    Address ip{};
+    if (!value || inet_pton(AF_INET,value,ip.data())!=1 ||
+        !point::public_v4(ip) || ip==resolver)
+      throw std::runtime_error("invalid trial service address");
+    return ip;
+  };
+  const auto a=parse(api), d=parse(catalog);
+  if (a==d || (!production && tier!="tester" && tier!="review"))
+    throw std::runtime_error("invalid trial endpoints");
+  if (!production) {
+    const auto x=parse(live_api), y=parse(live_catalog);
+    if (x==y || a==x || a==y || d==x || d==y)
+      throw std::runtime_error("trial fleet address overlap");
+  }
+  account=a; directory=d; endpoint=a;
+  accountName=production?"\007account\011fortisnet\002io":"\016account-"+tier+"\011fortisnet\002io";
+  directoryName=production?"\003vpn\011fortisnet\002io":"\012vpn-"+tier+"\011fortisnet\002io";
+  configured=true;
 }
 inline bool permitted(Bytes p, bool outbound) {
-  if (p.size()<28 || p[0]!=0x45 || (read16(p,6)&0x3fff) || read16(p,2)!=p.size()) return false;
+  if (!configured || p.size()<28 || p[0]!=0x45 || (read16(p,6)&0x3fff) || read16(p,2)!=p.size()) return false;
   auto remote=p.begin()+(outbound?16:12);
   auto matches=[&](const auto& ip){return std::equal(ip.begin(),ip.end(),remote);};
   auto portNumber=read16(p,outbound?22:20);
