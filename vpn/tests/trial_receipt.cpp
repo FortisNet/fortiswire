@@ -4,6 +4,7 @@
 using namespace vpn;
 // Invoke with a disposable Ed25519 key, product ID and hex challenge.
 int main(int argc,char** argv) {
+  trial::configure("production","1.1.1.4","1.1.1.5");
   if (argc!=4 || std::strlen(argv[3])!=64) return 1;
   std::array<Byte,trial::packet_size> p{};
   p[0]=0x45; p[8]=64; p[9]=17; p[12]=192; p[14]=2; p[15]=1;

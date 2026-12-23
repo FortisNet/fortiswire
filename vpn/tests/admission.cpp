@@ -30,7 +30,7 @@ struct SocketPair {
 };
 
 static unsigned test_slot = 1;
-void attempt(const std::string& ticket, bool expected, bool product = false, unsigned local = 0) {
+void attempt(const std::string& ticket, bool expected, bool product = false, unsigned local = 0, Bytes activation={}) {
   Link link;
   SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
   Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
@@ -87,13 +87,25 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
       if (check_receipt && poll(&reply,1,0)==1) {
         require(read(tun.fd[0],scratch.data(),scratch.size())==ssize_t(trial::packet_size),"receipt size");
         Route back{trial::endpoint,lease_route(test_slot).source};
+        if (!activation.empty() && !std::memcmp(scratch.data()+28,"FWOPENOK",8)) {
+          require(!remote.admission.restricted && back.permits(Bytes(scratch).first(trial::packet_size)), "activation ack");
+          require(write(tun.fd[0],packet.data(),128)==128,"activated send");
+          continue;
+        }
         require(back.permits(Bytes(scratch).first(trial::packet_size)) &&
           !std::memcmp(scratch.data()+28,pool.writable(2).data()+28,40) &&
           !std::memcmp(scratch.data()+68,remote.admission.product_id.data(),32),"receipt binding");
         std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
         require(ctx && EVP_DigestVerifyInit(ctx.get(),nullptr,nullptr,nullptr,trial::signer.key.get())==1 &&
           EVP_DigestVerify(ctx.get(),scratch.data()+100,64,scratch.data()+28,72)==1,"receipt signature");
-        require(write(tun.fd[0],packet.data(),128)==128,"send after receipt");
+        if (!activation.empty()) {
+          require(remote.admission.restricted,"setup only");
+          require(write(tun.fd[0],packet.data(),128)==128,"unauthorized packet");
+          auto& probe=pool.writable(2);
+          std::copy(activation.begin(),activation.end(),probe.begin()+28);
+          remote.next_receipt={};
+          require(write(tun.fd[0],probe.data(),trial::packet_size)==ssize_t(trial::packet_size),"activation");
+        } else require(write(tun.fd[0],packet.data(),128)==128,"send after receipt");
       }
       if (f[0].revents || remote.wake<=Time::now()) {
         if (remote.advance(f[0].revents,pin,scratch,accepted ? sink.fd[1] : -1,true)) {
@@ -121,6 +133,7 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
         } else if (signal=='R') require(write(tun.fd[0],packet.data(),128)==128,"send");
       }
       if (f[2].revents) {
+        require(!remote.admission.restricted,"unauthorized delivery");
         if (!local) {
           received=read(sink.fd[0],scratch.data(),scratch.size())==128 &&
                    !std::memcmp(scratch.data(),packet.data(),128);
@@ -220,13 +233,74 @@ int main(int argc, char** argv) {
             direct.product(product,key,spki,now,false) &&
             direct.product_id==std::string(32,'a') &&
             !direct.product(other,key,spki,now,true), "product binding and expiry");
+    std::string setup, activation;
+    require(bool(std::cin>>setup>>activation),"setup fixtures");
+    DeviceAdmission trialGrant;
+    require(trialGrant.product(setup,key,spki,now,false) && trialGrant.restricted,"setup audience");
+    std::array<Byte,40> test{};
+    test[0]=0x45; test[9]=6; write16(test,2,test.size()); write16(test,22,443);
+    require(!trial::permitted(test,true),"ordinary HTTPS blocked");
+    trial::configure("production","1.1.1.4","1.1.1.5");
+    require(trial::endpoint==trial::account,"probe follows configuration");
+    require(trial::account==std::array<Byte,4>{1,1,1,4} &&
+            trial::directory==std::array<Byte,4>{1,1,1,5},"configured HTTPS endpoints");
+    std::copy(trial::directory.begin(),trial::directory.end(),test.begin()+16);
+    require(trial::permitted(test,true),"directory HTTPS");
+    std::copy(trial::account.begin(),trial::account.end(),test.begin()+16);
+    require(trial::permitted(test,true),"account HTTPS");
+    test[6]=0x20;
+    require(!trial::permitted(test,true),"no fragments");
+    auto bytes=fortis::auth::jwt_detail::decode(activation);
+    require(bytes.size()==136,"activation length");
+    auto body=Bytes(reinterpret_cast<const Byte*>(bytes.data()),bytes.size());
+    bytes[40]^=1;
+    require(!trialGrant.activate(body,key,now) && trialGrant.restricted,"tampered activation");
+    bytes[40]^=1;
+    require(!trialGrant.activate(body,key,now+901) && trialGrant.restricted,"expired setup");
+    require(trialGrant.activate(body,key,now) && !trialGrant.restricted,"signed activation");
     attempt(product,false);
     attempt(pair,false,true);
     attempt(product,true,true);
     const auto saved = test_slot;
     test_slot = 29;
     attempt(product,true,true,31);
+    attempt(setup,true,true,31,body);
     test_slot = saved;
+    bool refused=false;
+    try {trial::configure("production","192.0.2.9","192.0.2.9");}
+    catch (const std::runtime_error&) {refused=true;}
+    require(refused,"duplicate services refused");
+    refused=false;
+    try {trial::configure("tester","1.1.1.4","1.1.1.7","1.1.1.4","1.1.1.5");}
+    catch (const std::runtime_error&) {refused=true;}
+    require(refused,"production endpoint refused");
+    trial::configure("tester","1.1.1.6","1.1.1.7","1.1.1.4","1.1.1.5");
+    test[6]=0;
+    require(!trial::permitted(test,true),"production HTTPS blocked");
+    std::copy(trial::account.begin(),trial::account.end(),test.begin()+16);
+    require(trial::permitted(test,true),"isolated account HTTPS");
+    std::swap_ranges(test.begin()+12,test.begin()+16,test.begin()+16);
+    write16(test,20,443);
+    require(trial::permitted(test,false),"isolated HTTPS reply");
+    const auto& name=trial::directoryName;
+    std::vector<Byte> dns(40+name.size()+5);
+    dns[0]=0x45; dns[9]=17;
+    std::copy(trial::resolver.begin(),trial::resolver.end(),dns.begin()+16);
+    write16(dns,2,dns.size()); write16(dns,22,53); write16(dns,24,dns.size()-20);
+    write16(dns,32,1);
+    std::copy(name.begin(),name.end(),dns.begin()+40);
+    write16(dns,dns.size()-4,1); write16(dns,dns.size()-2,1);
+    require(trial::permitted(dns,true),"isolated directory DNS");
+    dns[41]='z';
+    require(!trial::permitted(dns,true),"unrelated DNS forbidden");
+    dns[41]='V'; dns.resize(dns.size()+11);
+    write16(dns,2,dns.size()); write16(dns,24,dns.size()-20);
+    write16(dns,38,1); write16(dns,dns.size()-10,41);
+    require(trial::permitted(dns,true),"empty EDNS");
+    dns.back()=1;
+    require(!trial::permitted(dns,true),"DNS extra data rejected");
+    trial::configure(nullptr,nullptr,nullptr);
+    require(!trial::permitted(test,false),"no implicit service endpoints");
     registry::access_key.clear();
     attempt(pair,false);
   }

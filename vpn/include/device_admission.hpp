@@ -51,12 +51,28 @@ class DeviceAdmission {
   }
 
   std::string product_id;
+  bool restricted = false;
+  bool activate(std::span<const unsigned char> body, std::span<const unsigned char> key, long long now) {
+    if (!valid(now) || key.size()!=32 || product_id.size()!=32 || body.size()!=136 ||
+        std::string_view(reinterpret_cast<const char*>(body.data()),40)!="FWOPEN01"+product_id) return false;
+    std::unique_ptr<EVP_PKEY,decltype(&EVP_PKEY_free)> pub(
+      EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519,nullptr,key.data(),key.size()),EVP_PKEY_free);
+    std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
+    if (!pub || !ctx || EVP_DigestVerifyInit(ctx.get(),nullptr,nullptr,nullptr,pub.get())!=1 ||
+        EVP_DigestVerify(ctx.get(),body.data()+40,64,body.data(),40)!=1) return false;
+    restricted=false; // The original deadline and revocation identity still apply.
+    return true;
+  }
   bool product(std::string_view wire, std::span<const unsigned char> key,
                std::string_view spki, long long now, bool active) {
     if (active) return valid(now) && (wire.empty() || wire==ticket_);
     if (until_) return valid(now) && wire==ticket_;
     if (wire.empty() || wire.size()>768) return false;
-    const auto grant = fortis::auth::VerifyProduct(wire,key,"vpn",spki,now);
+    auto grant = fortis::auth::VerifyProduct(wire,key,"vpn",spki,now);
+    if (!grant) {
+      grant = fortis::auth::VerifyProduct(wire,key,"vpn-setup",spki,now);
+      restricted=true;
+    } else restricted=false;
     if (!grant || grant->device_limit>3) return false;
     product_id = grant->id;
     until_ = grant->expires;

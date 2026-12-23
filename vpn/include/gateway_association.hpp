@@ -77,7 +77,9 @@ struct Association {
         case PointState::Event::none: break;
       }
     } else if (tun >= 0 && state->active()) {
+      if (admission.restricted && (!internet || !trial::configured)) return false;
       if (dual && data.size() > single_header && data[single_header] >> 4 == 6) {
+        if (admission.restricted) return false;
         auto packet = decode_v6(data, assignment.slot(), true);
         if (!packet.empty()) deliver_packet(tun, packet);
         return false;
@@ -94,11 +96,14 @@ struct Association {
           if (now >= next_receipt && admission.valid(std::time(nullptr))) {
             next_receipt = now + 500ms;
             trial::Reply reply{};
-            auto record = trial::signer.answer(p, admission.product_id, reply);
+            const auto record = p.size()==trial::packet_size && !std::memcmp(p.data()+28,"FWOPEN01",8)
+              ? (admission.activate(p.subspan(28),registry::access_key,std::time(nullptr)) ? trial::acknowledge(p,reply) : Bytes{})
+              : trial::signer.answer(p, admission.product_id, reply);
             if (!record.empty()) require(ep.write(record), "trial confirmation");
           }
           continue;
         }
+        if (admission.restricted && !trial::permitted(p,true)) continue;
         if (local_slot == assignment.slot()) deliver_packet(tun, p);
         else {
           std::array<Byte, inner_mtu> translated;
@@ -122,6 +127,7 @@ struct Association {
       if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
       require(n > 0, "adapter closed");
       if (size_t(n) > inner_mtu) continue;
+      if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) continue;
       if (dual && buf[0] >> 4 == 6) {
         auto record = encode_v6(frame.first(single_header + n), assignment.slot(), false);
         if (!record.empty()) require(ep.write(record), "packet send");
