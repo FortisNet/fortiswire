@@ -55,18 +55,103 @@ The [36-boot comparison](papers/matrix/README.md#native-arm64-three-way-comparis
 
 ### Receive drain, on by default
 
-When records are already waiting, the client and the gateway now read up to four of them per wakeup instead of one. The old loop made three system calls for every received packet, and the first of them only asked whether data was ready. On a gateway with 32 device slots that one question cost about a third of the time spent on each received record.
+When records are already waiting, the client and the gateway now read up to four of them per wakeup instead of one. The old loop made three system calls for every received packet: a wait (`poll`), a read and a write to the network adapter. The wait did no work on the packet. The loop never waits for more data, so a single packet is handled exactly as before. Nothing on the wire changed, and old and new peers interoperate.
 
-| Measured on one ARM64 laptop, both ends on the same machine | Change with a budget of four |
-|---|---|
-| Uploads through the kernel driver, 32 slots | **+48% to +89% throughput**, 26% to 46% less CPU per byte |
-| Uploads through the kernel driver, one slot | +21% to +31% throughput, 10% to 25% less CPU per byte |
-| Client loop when the client is the slowest stage | +34% to +40% throughput, 26% to 29% less CPU per byte |
-| Downloads, gateway side | no measurable change |
+**Headline results at a budget of four, against one record per wakeup**
 
-The loop never waits for more data, so a single packet is handled as before. Nothing on the wire changed, and old and new peers interoperate. Set `FW_RECEIVE_BURST=1` on the gateway, or `Supervisor::receive_burst = 1` in a client, to restore one record per wakeup. Phones, real networks, x86-64 gateways and battery use have not been measured.
+| Where the receiver was measured | Packet size | Throughput before → after | Gain (95% interval) | CPU seconds per GiB before → after (paired change) |
+|---|---|---|---|---|
+| Gateway with kernel driver, 32 slots, upload | 64 B | 145 → 272 Mbit/s | **1.86×** (1.73 to 2.00) | 107.6 → 53.0 (**−46%**) |
+| Gateway with kernel driver, 32 slots, upload | 512 B | 1,120 → 1,778 Mbit/s | **1.60×** (1.52 to 1.68) | 13.20 → 8.62 (−36%) |
+| Gateway with kernel driver, 32 slots, upload | 1,420 B | 2,856 → 4,081 Mbit/s | **1.48×** (1.37 to 1.59) | 5.30 → 4.06 (−26%) |
+| Gateway with kernel driver, 1 slot, upload | 64 B | 256 → 344 Mbit/s | 1.32× (1.24 to 1.41) | 65.7 → 43.4 (−25%) |
+| Gateway with kernel driver, 1 slot, upload | 1,420 B | 3,961 → 4,749 Mbit/s | 1.19× (1.11 to 1.28) | 3.82 → 3.27 (−12%) |
+| Client loop in user space, download | 64 B | 237 → 332 Mbit/s | 1.39× (1.36 to 1.41) | 73.8 → 52.8 (−28%) |
+| Client loop in user space, download | 1,420 B | 4,683 → 6,382 Mbit/s | 1.37× (1.33 to 1.40) | 3.73 → 2.74 (−27%) |
+| Client loop in user space, both directions at once | 1,420 B | 3,123 → 4,112 Mbit/s | 1.31× | 5.52 → 4.20 (−23%) |
+| Gateway with kernel driver, download | all | unchanged | 0.98× to 1.03×, every interval contains 1 | no consistent change |
 
-The [receive drain guide](docs/receive-drain.md) explains the change step by step for readers new to networking. The raw data and methods are in the [client loop study](docs/benchmarks/path-drain/README.md) and the [kernel gateway study](docs/benchmarks/gateway-drain/README.md).
+Throughput and CPU figures are medians of ten runs. The gain is the geometric mean of ten paired ratios, with a 95% *t* interval. CPU is the thread time of both workers per GiB delivered, and the percentage beside it is the median of the ten paired changes, which can differ slightly from the ratio of the two medians. Everything ran on one ARM64 laptop with both ends on the same machine.
+
+#### Why it works: a two-term cost model
+
+Let *p* be the number of waits per delivered packet. The old loop has *p* = 1. With a budget of *k* and a backlog, *p* = 1/*k*. Let *w* be the processor time of one wait and *a* the time of everything else done for one packet (read, authenticate, deliver). The time a receiving worker spends per packet is
+
+$$T(p) = a + w\,p$$
+
+If the receiver is the slowest stage, it is always busy and delivers 1/*T* packets per second. So the throughput gain and the fraction of CPU saved per byte are
+
+$$g(p) = \frac{a+w}{a+w\,p} \qquad\qquad s(p) = \frac{w\,(1-p)}{a+w}$$
+
+Writing *f* = *w*/(*a*+*w*) for the share of the old loop spent waiting gives *g* = 1/(1 − *f*(1 − *p*)). That is Amdahl's law: you can only speed up the part you change. The best any budget can do is
+
+$$g_{\max} = 1 + \frac{w}{a} = \frac{1}{1-f}$$
+
+Budgets of 2, 4 and 8 remove 50%, 75% and 87.5% of the wait. Doubling from 4 to 8 can add at most one eighth of *w*, which is why 8 buys little over 4.
+
+#### Fitting the model to the measurements
+
+Every run records its waits and its thread time, so *a* and *w* can be estimated with a least-squares line through the 40 runs at each packet size.
+
+| Receiver | Descriptors one wait watches | Wait cost *w* | Other cost *a* | R² | Wait share *f* | Ceiling 1 + *w*/*a* |
+|---|---|---|---|---|---|---|
+| Client loop in user space | 3 | 0.80 to 0.92 µs | 1.32 to 1.59 µs | 0.94 to 0.98 | 34% to 39% | 1.53× to 1.65× |
+| Kernel gateway, 1 slot | 5 | 0.27 to 0.61 µs | 1.18 to 2.10 µs | 0.11 to 0.46 | 11% to 34% | 1.13× to 1.52× |
+| Kernel gateway, 32 slots | 129 | 1.54 to 1.93 µs | 1.32 to 2.16 µs | 0.50 to 0.72 | 42% to 59% | 1.71× to 2.46× |
+
+Three things follow.
+
+- **The wait was a third to more than half of the work.** On a full gateway it was 42% to 59% of the time spent per received packet.
+- **The wait grows with the slot table.** It costs about 1.3 µs more over 129 descriptors than over 5, roughly 10 ns per descriptor the kernel inspects. That is why a busy gateway gains most.
+- **Small packets gain most.** *w* does not depend on packet size, but *a* does, so the wait is a larger share of a small packet.
+
+In the user-space study the line explains 94% to 98% of the variation. In the guest the fit is looser because the virtual machine is noisier, and with one slot the wait is cheap enough that its slope is close to the noise.
+
+#### Does the model predict what was measured?
+
+| Receiver, size | Predicted gain *g*(*p*) | Measured gain (95% interval) |
+|---|---|---|
+| User space, download, 64 B | 1.41× | 1.39× (1.36 to 1.41) |
+| User space, download, 1,420 B | 1.38× | 1.37× (1.33 to 1.40) |
+| User space, upload, 64 B | 1.39× | 1.35× (1.32 to 1.39) |
+| User space, upload, 1,420 B | 1.35× | 1.37× (1.34 to 1.41) |
+| Kernel, 32 slots, upload, 64 B | 1.80× | 1.86× (1.73 to 2.00) |
+| Kernel, 32 slots, upload, 512 B | 1.62× | 1.60× (1.52 to 1.68) |
+| Kernel, 32 slots, upload, 1,420 B | 1.47× | 1.48× (1.37 to 1.59) |
+| Kernel, 1 slot, upload, 64 B | 1.34× | 1.32× (1.24 to 1.41) |
+| Kernel, 1 slot, upload, 512 B | 1.19× | 1.23× (1.15 to 1.33) |
+| Kernel, 1 slot, upload, 1,420 B | 1.11× | 1.19× (1.11 to 1.28) |
+
+In all ten rows the prediction lies inside the measured interval, twice at its edge. Two more checks hold:
+
+- **Capacity.** A saturated receiver should deliver 1/*T* packets per second. At 1,420 bytes the old client has *T* = 2.47 µs, which predicts 404,000 packets per second. It delivered 412,000. At a budget of four, *T* = 1.81 µs predicts 553,000 against 562,000 measured.
+- **Loss.** If the sender offers *S* packets per second, the loss is 1 − 1/(*S*·*T*). The sender offered 629,000 to 638,000 packets per second at every budget. That gives 36% loss for the old loop, against 34.7% measured. The drain did not change the sender. It raised the receiver's capacity, and loss fell because the two rates moved closer.
+
+#### Is the difference real, or luck?
+
+Each setting ran once in each of ten shuffled rounds, so every comparison has ten paired ratios. If the drain did nothing, each ratio would be above 1 with probability ½, and all ten would be above 1 with probability 2 × 2⁻¹⁰ ≈ 0.002 (a two-sided sign test).
+
+| Comparison at a budget of four | Paired runs where the drain was faster | Sign test, per case |
+|---|---|---|
+| User space, one direction, 14 cases | 140 of 140 | p = 0.002 in every case |
+| Kernel gateway, upload, 6 cases | 60 of 60 | p = 0.002 in every case |
+| Kernel gateway, download, 6 cases | 3 to 7 of 10 per case | p ≥ 0.34, no evidence of any effect |
+
+Multiplying 0.002 by all 20 one-direction cases still gives less than 0.05. The download result is what the model predicts: the gateway's budget does not change *p* for a gateway that is sending.
+
+#### What it means in practice
+
+- **A busy gateway handles more upload per core.** With 32 slots and full-size packets, the gateway thread accepted 4.1 Gbit/s from one fast client instead of 2.9 Gbit/s.
+- **The same transfer costs less CPU.** Moving 1 TiB of full-size packets cost about 90 minutes of processor time in this bench before and 69 minutes after. For 64-byte packets the cost per GiB halved.
+- **Where the receiver is not the limit, you get idle time instead of speed.** If the link, the sender or the application is slower, throughput cannot rise. In a download limited by the gateway, the client was busy 94% of the time with the old loop and 72% with the drain.
+- **A quiet connection is unchanged.** The budget starts at one and grows only when a backlog is proven. With 3,000 packets spaced half a millisecond apart, a budget of eight cost 2 to 5 extra empty reads per run and no visible CPU.
+- **Why four and not eight.** Eight removes 87.5% of the wait instead of 75%, but in user-space two-way traffic it raised loss from under 1% to between 2% and 4%, and the cause was not found.
+
+Set `FW_RECEIVE_BURST=1` on the gateway, or `Supervisor::receive_burst = 1` in a client, to restore one record per wakeup.
+
+**Limits.** No phone, real network link, x86-64 gateway or battery measurement. Local sockets stood in for the network adapters, so routing and firewall cost are excluded, and the other 31 slots were idle. Two-way traffic through the kernel path varied more between runs than the effect. No latency percentiles, TCP or mixed packet sizes.
+
+The [receive drain guide](docs/receive-drain.md) explains all of this step by step for readers new to networking. Raw data, methods and the fitted tables are in the [client loop study](docs/benchmarks/path-drain/README.md) and the [kernel gateway study](docs/benchmarks/gateway-drain/README.md). `python3 -B vpn/bench/drain_model.py` recomputes the model and the tests from the raw rows.
 
 ## Build and test
 

@@ -107,6 +107,8 @@ Two benchmarks share one CSV layout and one report tool, [path_report.py](bench/
 - [bench/path.cpp](bench/path.cpp) runs the client and exit loops over UDP loopback. [Results](../docs/benchmarks/path-drain/README.md): +34% to +40% throughput in one direction at a budget of four.
 - [bench/gateway_path.cpp](bench/gateway_path.cpp) runs as init of a disposable guest against the real `/dev/fortiswire-gateway`. [Results](../docs/benchmarks/gateway-drain/README.md): +48% to +89% upload throughput with 32 slots at a budget of four, no change for downloads.
 
+[bench/drain_model.py](bench/drain_model.py) reads the same rows, fits the cost model *T* = *a* + *w*·*p* (time per packet as a fixed part plus the wait cost times waits per packet), prints the predicted and measured gain per budget and runs an exact sign test on the paired blocks. Give it only the directions in which the worker under test receives: `python3 -B bench/drain_model.py LABEL down,up FILE.csv`.
+
 On this development Mac the default lab image has no OpenSSL headers. Use `BUILDER=fw-core:local sh vpn/lab.sh test`.
 
 ### Linux queue experiments

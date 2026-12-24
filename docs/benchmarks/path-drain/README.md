@@ -84,6 +84,10 @@ The weakest lower interval bound for a budget of four is +26.8% throughput, and 
 
 **Sparse traffic** ([sparse.csv](sparse.csv)): 3,000 packets of 1,200 bytes spaced 500 µs apart, three runs per setting and direction. With a budget of eight the receiver made 3 to 5 empty reads per run, against none for the scalar loop. Receiver CPU per packet was 36 to 40 µs in both, inside the run-to-run spread. Three runs do not support a claim either way.
 
+### Cost model and significance
+
+[model.md](model.md) fits *T* = *a* + *w*·*p* per packet size, where *p* is waits per delivered packet, and compares the predicted gain (*a*+*w*)/(*a*+*w*·*p*) with the measured one. Over the 14 one-direction cases the wait costs 0.80 to 0.92 µs and everything else 1.32 to 1.59 µs, with R² from 0.94 to 0.98. At a budget of four the predicted gains are 1.35× to 1.42× and the measured geometric means 1.35× to 1.40×. The drain was faster in 140 of 140 paired runs at every budget, and each case has a two-sided sign-test p of 0.002. Recompute with `python3 -B vpn/bench/drain_model.py "user-space loops" down,up matrix.csv`.
+
 ### Reading these numbers
 
 - They describe this loop on an arm64 laptop over loopback. They are not a forecast for a phone, a radio link or the kernel gateway.

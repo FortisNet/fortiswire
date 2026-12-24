@@ -135,6 +135,59 @@ Upload is where the gateway receives, so that is where the gateway's drain can h
 
 **Sparse traffic.** With 3,000 packets spaced half a millisecond apart, a budget of eight caused 2 to 5 empty reads per run and no visible change in CPU time. A budget of four was not run in this particular test. It cannot overshoot by more than eight does.
 
+## 4a. The mathematics behind the gain
+
+You can predict the result with two numbers and one line of algebra.
+
+**Step 1. Count the cost per packet.** Call the time of one wait *w*. Call the time of everything else for one packet *a*: reading it, checking and decrypting it, and delivering it. Call the number of waits per packet *p*. The old loop waits once per packet, so *p* = 1. With a budget of four and a backlog, the loop waits once per four packets, so *p* = 0.25. The time per packet is
+
+$$T(p) = a + w\,p$$
+
+**Step 2. Turn time into speed.** If the receiver is the slowest stage, it is busy all the time. A worker that needs *T* seconds per packet delivers 1/*T* packets per second. So the speed-up over the old loop is the old time divided by the new time:
+
+$$g(p) = \frac{T(1)}{T(p)} = \frac{a+w}{a+w\,p}$$
+
+**Step 3. Put in numbers.** In the user-space test at 1,420 bytes the fitted values are *a* = 1.57 µs and *w* = 0.92 µs. Then
+
+$$g(0.25) = \frac{1.57 + 0.92}{1.57 + 0.92 \times 0.25} = \frac{2.49}{1.80} = 1.38$$
+
+The measurement gave 1.37, with a 95% interval of 1.33 to 1.40.
+
+**Step 4. Find the limit.** Even an infinite budget cannot remove *a*. Setting *p* to zero gives the best possible gain:
+
+$$g_{\max} = \frac{a+w}{a} = 1 + \frac{w}{a}$$
+
+Here that is 1 + 0.92/1.57 = 1.59. A budget of four already reaches 1.38 of that 1.59. This is **Amdahl's law**: if a part takes a fraction *f* of the time, making that part infinitely fast speeds the whole up by at most 1/(1 − *f*).
+
+**Step 5. See why a full gateway gains more.** The gateway's wait has to look at every slot. Over 129 descriptors *w* is 1.54 to 1.93 µs, against 0.27 to 0.61 µs over 5. A bigger *w* with the same *a* means a bigger gain, and that is what the kernel test showed: 1.48× to 1.86× with 32 slots, 1.19× to 1.32× with one.
+
+**Step 6. CPU per byte.** The fraction of processor time saved is
+
+$$s(p) = \frac{T(1)-T(p)}{T(1)} = \frac{w\,(1-p)}{a+w}$$
+
+With the numbers of step 3 that is 0.92 × 0.75 / 2.49 = 28%. The measured saving for the receiver was 27% (2.47 µs down to 1.81 µs).
+
+### How *a* and *w* were found
+
+Each run reports its waits per packet and its time per packet. Plot one point per run, with waits per packet across and time per packet up. The points fall close to a straight line. The slope of that line is *w* and its height at zero is *a*. The standard way to draw the best line through points is **least squares**, and the value **R²** says how much of the up-and-down of the points the line explains: 1.00 is perfect. In the user-space test R² was 0.94 to 0.98.
+
+### How we know it was not luck
+
+Run something twice on a computer and you get two different times. So one fast run proves nothing. Three tools deal with that.
+
+- **Pairing.** Each of ten rounds ran every setting once, in shuffled order. The new loop is compared with the old loop from the same round. If the machine was slow in round 7, it was slow for both, and the ratio cancels it.
+- **The sign test.** If the drain did nothing, each round would be a coin toss: faster or slower. Ten heads in a row has probability (½)¹⁰, about one in a thousand. Counting "ten tails" as equally surprising doubles it to 0.002. At a budget of four the drain was faster in 140 rounds out of 140 in the user-space test, and 60 out of 60 for uploads through the kernel gateway.
+- **Confidence intervals.** "1.37× (1.33 to 1.40)" means the ten rounds averaged 1.37, and that a range built this way contains the true value 95 times out of 100. An interval that contains 1.00 means "no proven change". That is what the gateway download results look like.
+
+The averages are **geometric means**, the right average for ratios: a doubling and a halving average to "no change" instead of 1.25.
+
+### Two cross-checks
+
+- **Capacity.** *T* = 2.47 µs per packet means at most 1/2.47 µs = 404,000 packets per second. The old client delivered 412,000. At a budget of four, 1/1.81 µs = 553,000 predicted and 562,000 delivered.
+- **Loss.** A receiver that can take 404,000 packets per second from a sender offering 634,000 must drop 1 − 404/634 = 36%. The measured loss was 34.7%. So the "loss" in these tests is simply the gap between a fast sender and a slower receiver, and the drain narrows the gap.
+
+The fitted tables for every packet size are in [path-drain/model.md](benchmarks/path-drain/model.md), [gateway-drain/model-slots1.md](benchmarks/gateway-drain/model-slots1.md) and [gateway-drain/model-slots32.md](benchmarks/gateway-drain/model-slots32.md). Run `python3 -B vpn/bench/drain_model.py` to recompute them.
+
 ## 5. The surprise: a faster client made downloads slower in the test
 
 In the kernel test, turning the **client's** drain on made downloads about 18% slower. That looked like a reason not to enable it. The cause turned out to be the test bench, and it is worth understanding because it is a classic performance trap.
@@ -144,6 +197,8 @@ In the kernel test, turning the **client's** drain on made downloads about 18% s
 3. The drain made the client faster. It now finished early, found nothing waiting, and went to sleep, about six times as often as before.
 4. Somebody has to wake a sleeping program. In this test both ends ran on the same machine, connected by the kernel's loopback path, where the receive work happens inside the sender's own `write` call. So **the gateway paid for waking the client**, about 5 microseconds each time.
 5. The gateway was the bottleneck, so making it 22% more expensive made everything 18% slower.
+
+The same algebra covers it. If each wake costs the sender *c* and the receiver now sleeps on Δ*q* more packets than before, the sender's time per packet rises from *T* to *T* + *c*·Δ*q*. Here *T* = 2.29 µs, *c* ≈ 5 µs and Δ*q* = 0.099, so throughput is multiplied by 2.29 / (2.29 + 0.50) = 0.82. The measured factor was 0.82.
 
 The check: the kernel can be told to keep idle processors spinning instead of sleeping, which makes waking nearly free. With that setting the slowdown disappeared (the result went from −19.5% to +2.5%) while the client still slept just as often. So the wake-up cost was the cause.
 
