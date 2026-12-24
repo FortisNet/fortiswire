@@ -48,9 +48,28 @@ static void run(bool tolerant) {
   close(full[1]);
 }
 
+// Only a path-size report is forgiven. A refused connection stays an error,
+// stays pending for the caller, and a socket without an error is untouched.
+static void pending_errors() {
+  const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+  sockaddr_in closed{};
+  closed.sin_family = AF_INET;
+  closed.sin_port = htons(9);
+  closed.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  require(fd >= 0 && !connect(fd, reinterpret_cast<const sockaddr*>(&closed), sizeof closed), "connect");
+  require(forgive_path_size(fd, POLLIN) == POLLIN && forgive_path_size(fd, 0) == 0, "events without an error changed");
+  require(send(fd, "x", 1, 0) == 1, "send to a closed port");
+  pollfd wait{fd, POLLIN, 0};
+  require(poll(&wait, 1, 1000) == 1 && (wait.revents & POLLERR), "no refusal reported");
+  require(forgive_path_size(fd, wait.revents) & POLLERR, "a refused connection was forgiven");
+  require(forgive_path_size(fd, short(POLLERR | POLLHUP)) == short(POLLERR | POLLHUP), "a hang-up was forgiven");
+  close(fd);
+}
+
 int main() {
   if (!experimental::hardware_available()) { std::puts("SKIPPED: AEGIS records need AES acceleration"); return 77; }
   run(false);
   run(true);
+  pending_errors();
   std::puts("refused sends: old rule ends the endpoint, tolerant rule loses one record and continues");
 }

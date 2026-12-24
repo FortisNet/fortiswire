@@ -62,6 +62,12 @@ struct Traffic {
 #endif
 };
 
+// Outer datagrams may be fragmented by default: a smaller hop then costs
+// speed, not the connection. FW_OUTER_DF=on keeps Don't Fragment set.
+// Measurements are in docs/benchmarks/two-guest-lab.
+#ifndef OUTER_DF_DEFAULT
+#define OUTER_DF_DEFAULT false
+#endif
 // Embedded clients supply their own control channel and credential directory.
 // They never redirect process-wide stdio or change the working directory.
 struct Supervisor {
@@ -87,6 +93,9 @@ struct Supervisor {
   // half a key. At low rates this equals the fixed reserve. Zero keeps the
   // fixed reserve at every rate.
   unsigned renewal_headroom_ms = 3000;
+  // Let routers fragment outer datagrams instead of dropping them: clears
+  // Don't Fragment on Linux and Android. True keeps the flag, as before.
+  bool outer_df = OUTER_DF_DEFAULT;
   // Off by default. On Linux and Android, receive and send up to this many
   // datagrams per system call on the userspace record path. Zero or one
   // keeps one call per datagram.
@@ -183,6 +192,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   Endpoint ep(credentials, sock, server);
   handshake(ep, sock.fd(), supervisor.input);
   require(ep.authorized_peer(*pinned), "peer pin");
+  allow_outer_fragmentation(sock.fd(), !supervisor.outer_df);
   ep.tolerate_send_pressure(supervisor.send_pressure);
   ep.socket_batch(supervisor.socket_batch, supervisor.socket_segment);
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
@@ -358,6 +368,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       require(command == 'G' && state.grant(), "invalid grant");
       next = now;
     }
+    fds[1].revents = forgive_path_size(fds[1].fd, fds[1].revents);
     for (auto& fd : fds) require(!(fd.revents & (POLLNVAL | POLLERR | POLLHUP)), "descriptor lost");
     if (fds[1].revents & POLLOUT) {
       blocked = false;

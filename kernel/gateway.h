@@ -309,7 +309,7 @@ static long gw_send_batch(struct gw_session *g, void __user *arg)
 		err = kernel_sendmsg(g->udp, &msg, &v, 1, v.iov_len);
 		if (err == v.iov_len) {
 			h.record[i].outcome = GW_DELIVERED;
-		} else if (err == -EAGAIN || err == -ENOBUFS) {
+		} else if (err == -EAGAIN || err == -ENOBUFS || err == -EMSGSIZE) {
 			h.record[i].outcome = GW_DROPPED;
 		} else {
 			h.record[i].outcome = GW_FAILED;

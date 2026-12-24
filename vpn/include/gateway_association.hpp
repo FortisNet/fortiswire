@@ -12,6 +12,8 @@ static bool single_pass = false;
 // After a refused send, leave the slot's adapter alone until its socket is
 // writable. FW_SEND_PRESSURE=fail restores reading and dropping regardless.
 static bool pressure_gate = true;
+// Whether outer datagrams keep Don't Fragment. FW_OUTER_DF=on or off.
+static bool outer_df = OUTER_DF_DEFAULT;
 #ifdef FW_KERNEL_GATEWAY
 // On by default. An association uses the driver's batch calls when the
 // driver offers them, and the scalar read and write when it does not.
@@ -58,6 +60,7 @@ struct Association {
   // delivered to the packet adapter during admission.
   bool advance(short events, const PeerCertificate& pin, Scratch& buf, int tun, bool internet, [[maybe_unused]] int factory = -1) {
     auto now = Time::now();
+    events = forgive_path_size(socket.fd(), events);
     require(!(events & (POLLERR | POLLNVAL | POLLHUP)), "UDP lost");
     if (!state) {
       require(now < timeout, "handshake expired");
@@ -74,6 +77,8 @@ struct Association {
       if (ep.data_suite() == experimental::data_cipher)
         require(ep.bind_gateway(factory, gateway_batching), "gateway key installation");
 #endif
+      // The kernel session owns this socket from here on and inherits the setting.
+      allow_outer_fragmentation(socket.fd(), !outer_df);
       state.emplace(true, now, ep.extended());
       control(now);
       return false;
@@ -169,6 +174,7 @@ struct Association {
       // says when the socket is empty. No adaptive budget is needed: asking
       // for more than is there costs no extra system call.
       auto now = Time::now();
+      events = forgive_path_size(socket.fd(), events);
       require(!(events & (POLLERR | POLLNVAL | POLLHUP)), "UDP lost");
       require(ep.ready() && state->valid(now), "expired");
       if (now >= wake) control(now);

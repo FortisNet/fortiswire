@@ -200,7 +200,13 @@ class Records {
     if (gateway_ < 0 || !batch_ || !slots) return false;
     for (auto& r : b.record) r.length = 0;
     b.prepare(std::min(slots, batch_));
-    if (ioctl(gateway_, request(_IOWR('F', 0x75, GatewayBatch)), &b) != 0) return false;
+    if (ioctl(gateway_, request(_IOWR('F', 0x75, GatewayBatch)), &b) != 0) {
+      // A path-size report from a router, raised on the socket. No record came with it.
+      if (errno != EMSGSIZE) return false;
+      b.done = 0;
+      idle_ = false;
+      return true;
+    }
     idle_ = b.done && b.record[b.done - 1].outcome == GatewayBatch::empty;
     for (unsigned i = 0; i < b.done; ++i)
       if (b.record[i].outcome == GatewayBatch::delivered) {
@@ -297,6 +303,12 @@ class Records {
     return n == sizeof request;
   }
 #endif
+  // Send errors that lose one datagram and say nothing about the session: a
+  // full socket, or a datagram larger than the path carries while the outer
+  // packet may not be fragmented. The network would have dropped it anyway.
+  static bool lost_in_transit(int error) {
+    return error == EAGAIN || error == EWOULDBLOCK || error == ENOBUFS || error == EMSGSIZE;
+  }
   // Every outcome except an early refusal has consumed one sequence.
   Sent write(int fd, Bytes plain) {
 #ifdef FW_KERNEL_GATEWAY
@@ -306,7 +318,7 @@ class Records {
       FW_COUNT(send_calls, 1);
       // UDP backpressure consumes the nonce. Drop only this IP packet, never
       // retry its sequence or mask a lost control message or expired lease.
-      if (written < 0 && (errno == EAGAIN || errno == ENOBUFS)) {
+      if (written < 0 && (errno == EAGAIN || errno == ENOBUFS || errno == EMSGSIZE)) {
         FW_COUNT(sequences, 1);
         return plain.front() == 1 ? Sent::dropped : Sent::failed;
       }
@@ -327,7 +339,7 @@ class Records {
     // A full socket refused the whole datagram. Nothing was queued and the
     // sequence is spent, so this record is simply lost, as it would be on
     // the wire. It is never sent again. Any other error still fails.
-    if (sent < 0 && tolerant_ && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS)) return Sent::dropped;
+    if (sent < 0 && tolerant_ && lost_in_transit(errno)) return Sent::dropped;
     return sent == ssize_t(n) ? Sent::delivered : Sent::failed;
   }
   // Seal one record into `wire` and spend its sequence. Returns the datagram
@@ -419,7 +431,7 @@ class Records {
     int sent = sendmmsg(fd, messages, count, 0);
     FW_COUNT(send_calls, 1);
     if (sent < 0) {
-      if (!tolerant_ || !(errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS)) return -1;
+      if (!tolerant_ || !lost_in_transit(errno)) return -1;
       sent = 0;
     }
     for (int i = 0; i < sent; ++i)
@@ -438,7 +450,9 @@ class Records {
     if (gateway_ >= 0) {
       auto n = ::read(gateway_, out.data(), out.size());
       idle_ = n < 0 && errno == EAGAIN;
-      if (n < 0 && (errno == EBADMSG || errno == EAGAIN || errno == EINTR)) return {};
+      // EMSGSIZE is a router's report that an earlier datagram was too large
+      // for the path. It carries no record and does not end the session.
+      if (n < 0 && (errno == EBADMSG || errno == EAGAIN || errno == EINTR || errno == EMSGSIZE)) return {};
       require(n > 0 && size_t(n) <= max_plain, "kernel receive");
       seen_ = 1;
       if (!received_packet_ && out.front() == 1) {

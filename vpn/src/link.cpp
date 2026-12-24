@@ -9,6 +9,7 @@ void run(bool server, const sockaddr_in& local, const sockaddr_in& remote, int p
   require(bind(sock.fd(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0 &&
               connect(sock.fd(), reinterpret_cast<const sockaddr*>(&remote), sizeof(remote)) == 0, "endpoint");
   Supervisor supervisor{};
+  if (const auto* df = std::getenv("FW_OUTER_DF")) supervisor.outer_df = std::strcmp(df, "off") != 0;
   // Lab comparison only: FW_SOCKET_BATCH=4 turns socket batching on.
   if (const auto* batch = std::getenv("FW_SOCKET_BATCH")) supervisor.socket_batch = unsigned(std::atoi(batch));
   if (const auto* segment = std::getenv("FW_SOCKET_GSO")) supervisor.socket_segment = !std::strcmp(segment, "yes");
