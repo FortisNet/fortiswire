@@ -14,6 +14,10 @@ static bool single_pass = false;
 static bool pressure_gate = true;
 // Whether outer datagrams keep Don't Fragment. FW_OUTER_DF=on or off.
 static bool outer_df = OUTER_DF_DEFAULT;
+// Experiment, plan phase 8, off by default. FW_AGGREGATE=4 lets IPv4 exit
+// packets that are waiting together share a record and accepts such records.
+// Only for plain exit sessions on their own slot whose client has it on too.
+static unsigned aggregate = 0;
 #ifdef FW_KERNEL_GATEWAY
 // On by default. An association uses the driver's batch calls when the
 // driver offers them, and the scalar read and write when it does not.
@@ -117,6 +121,15 @@ struct Association {
         auto packet = decode_v6(data, assignment.slot(), true);
         if (!packet.empty()) deliver_packet(tun, packet);
         else FW_COUNT(in_denied, 1);
+        return false;
+      }
+      if (aggregate > 1 && internet && !product && !admission.restricted && local_slot == assignment.slot() &&
+          data.size() >= 4 && data[1] > 1) {
+        // Several packets in one record. All are checked before any is delivered.
+        std::array<Bytes, aggregate_limit> members;
+        const auto count = exit_members(data, lease_route(assignment.slot()), true, members);
+        if (!count) { FW_COUNT(in_denied, 1); return false; }
+        for (size_t i = 0; i < count; ++i) deliver_packet(tun, members[i]);
         return false;
       }
       if (single_pass && internet && !product && !admission.restricted && local_slot == assignment.slot()) {
@@ -241,20 +254,71 @@ struct Association {
       using Batch = experimental::GatewayBatch;
       auto& batch = batch_buffer();
       unsigned filled = 0;
+      // Phase 8 experiment. IPv4 packets of this turn share a slot where they
+      // fit. `used` and `members` describe the slot being filled.
+      const bool sharing = aggregate > 1 && internet && !product && !admission.restricted &&
+                           local_slot == assignment.slot();
+      size_t used = 0, members = 0;
+      auto close = [&] {
+        if (!members) return;
+        auto* held = batch.data[filled];
+        held[0] = 1;
+        held[1] = Byte(members);
+        held[2] = held[3] = 0;
+        batch.record[filled++].length = uint16_t(used);
+        used = members = 0;
+      };
       while (budget-- && filled < ep.gateway_batch() && !(blocked && pressure_gate)) {
         require(state->valid(Time::now()) && ep.ready(), "expired");
+        // A packet read aside may need a slot of its own after the one being filled.
+        if (members && filled + 1 == ep.gateway_batch()) break;
         auto slot = std::span<Byte>(batch.data[filled], Batch::slot);
-        auto room = slot.subspan(single_header);
+        // The first packet of a slot is read in place. A later one is read
+        // aside and copied in behind the others if it fits.
+        const bool aside = members != 0;
+        auto room = aside ? std::span<Byte>(buf) : slot.subspan(single_header);
         auto n = read(tun, room.data(), room.size());
         FW_COUNT(adapter_reads, 1);
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) { FW_COUNT(adapter_empty, 1); break; }
         require(n > 0, "adapter closed");
         if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
         FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
-        const auto record = outbound(slot, size_t(n), internet, finish);
-        if (record.empty()) { FW_COUNT(out_denied, 1); continue; }
-        batch.record[filled++].length = uint16_t(record.size());
+        const bool alone = !sharing || (dual && room[0] >> 4 == 6);
+        if (aside) {
+          if (!alone && members < aggregate_limit && used + 2 + size_t(n) <= max_plain) {
+            Route route{leased.destination, leased.source};
+            if (!exit_route(route, Bytes(room).first(size_t(n)), false)) { FW_COUNT(out_denied, 1); continue; }
+            if (finish) finish_tcp_checksum(room.first(size_t(n)));
+            write16(slot, used, uint16_t(n));
+            std::memcpy(slot.data() + used + 2, room.data(), size_t(n));
+            FW_COUNT(copy_bytes, size_t(n));
+            used += 2 + size_t(n);
+            ++members;
+            continue;
+          }
+          // It does not fit or travels alone: the held slot is finished and
+          // this packet becomes the first of the next slot.
+          close();
+          slot = std::span<Byte>(batch.data[filled], Batch::slot);
+          std::memcpy(slot.data() + single_header, room.data(), size_t(n));
+          FW_COUNT(copy_bytes, size_t(n));
+        }
+        if (alone) {
+          const auto record = outbound(slot, size_t(n), internet, finish);
+          if (record.empty()) { FW_COUNT(out_denied, 1); continue; }
+          batch.record[filled++].length = uint16_t(record.size());
+          continue;
+        }
+        const auto packet = slot.subspan(single_header, size_t(n));
+        Route route{leased.destination, leased.source};
+        if (!exit_route(route, packet, false)) { FW_COUNT(out_denied, 1); continue; }
+        if (finish) finish_tcp_checksum(packet);
+        write16(slot, 4, uint16_t(n));
+        used = single_header + size_t(n);
+        members = 1;
+        if (used + 2 + 28 > max_plain) close();  // nothing more can fit
       }
+      close();
       if (!filled) return;
       require(ep.send_batch(batch, filled), "packet send");
       for (unsigned i = 0; i < batch.done; ++i)

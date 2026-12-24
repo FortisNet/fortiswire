@@ -3,7 +3,7 @@ CXXFLAGS ?= -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread
 CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.hpp tests/*.hpp)
-TESTS = segmented unit single_pass scheduler compact receiver renew worker transport mobile stream stress
+TESTS = segmented unit single_pass scheduler compact aggregate receiver renew worker transport mobile stream stress
 ifeq ($(shell uname -s),Linux)
 TESTS += roaming
 endif
@@ -74,6 +74,10 @@ $(OUT)/fortiswired: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/pressure: $(OUT)/libaegis.a
 $(OUT)/pressure: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -DFW_PATH_COUNTERS -DFW_GATEWAY_FIXTURE -I$(AEGIS_DIR)/src/include
 $(OUT)/pressure: override LDLIBS += $(OUT)/libaegis.a
+# Plan phase 7. The gateway's user code for a cache simulator, same fixture.
+$(OUT)/gateway_cache: $(OUT)/libaegis.a
+$(OUT)/gateway_cache: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -DFW_GATEWAY_FIXTURE -DFW_PATH_COUNTERS -I$(AEGIS_DIR)/src/include
+$(OUT)/gateway_cache: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/fortiswire: $(OUT)/libaegis.a
 $(OUT)/fortiswire: override CPPFLAGS += -I$(AEGIS_DIR)/src/include
 $(OUT)/fortiswire: override LDLIBS += $(OUT)/libaegis.a

@@ -310,6 +310,11 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
   if (const auto* once = std::getenv("FW_SINGLE_PASS")) single_pass = !std::strcmp(once, "yes");
   if (const auto* pressure = std::getenv("FW_SEND_PRESSURE")) pressure_gate = std::strcmp(pressure, "fail") != 0;
   if (const auto* df = std::getenv("FW_OUTER_DF")) outer_df = std::strcmp(df, "off") != 0;
+  // Experiment, off by default. Only a value of 2 to 4 turns it on.
+  if (const auto* share = std::getenv("FW_AGGREGATE")) {
+    const int wanted = std::atoi(share);
+    aggregate = wanted >= 2 && wanted <= int(aggregate_limit) ? unsigned(wanted) : 0;
+  }
 #ifdef FW_KERNEL_GATEWAY
   if (const auto* batch = std::getenv("FW_GATEWAY_BATCH")) gateway_batching = std::strcmp(batch, "no") != 0;
 #endif

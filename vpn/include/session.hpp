@@ -382,15 +382,22 @@ class Endpoint {
  private:
   Sent send_record(Bytes plain) {
     if (plain.empty() || plain.size() > capacity()) return Sent::failed;
-    ERR_clear_error();
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
+      // No OpenSSL I/O call follows, so its error queue is left alone here.
+      // Clearing it cost more instructions than the rest of this function.
+      // FW_CLEAR_ERRORS_PER_RECORD restores the old order for comparison.
+#ifdef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
       const auto outcome = records_->write(SSL_get_fd(ssl_.get()), plain);
       if (outcome == Sent::failed) { retired_ = true; return outcome; }
       --lifetime_.remaining;
       return outcome;
     }
 #endif
+    // SSL_get_error needs an empty error queue before the call it judges.
+    ERR_clear_error();
     int n = SSL_write(ssl_.get(), plain.data(), int(plain.size()));
     FW_COUNT(send_calls, 1);
     // Never retry with a different buffer after an incomplete DTLS write.
@@ -423,9 +430,11 @@ class Endpoint {
   Bytes read_record(std::span<Byte, 16384> scratch) {
     idle_ = false;
     if (!ready()) return {};
-    ERR_clear_error();
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
+#ifdef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
       const int fd = SSL_get_fd(ssl_.get());
       // Once the peer has sent an authenticated application record, its
       // handshake is complete. Avoid an extra syscall on every later packet.
@@ -437,12 +446,17 @@ class Endpoint {
       }
       // Leave retransmitted handshake flights to OpenSSL. Never accept
       // DTLS application data once both peers selected AEGIS.
+#ifndef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
       int result = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
       if (result <= 0) retry(result);
       else retired_ = true;
       return {};
     }
 #endif
+    // SSL_get_error needs an empty error queue before the call it judges.
+    ERR_clear_error();
     int n = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
     if (n <= 0) {
       // OpenSSL reports an empty socket and a discarded record the same way.

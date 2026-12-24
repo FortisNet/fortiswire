@@ -110,6 +110,11 @@ struct Supervisor {
   // Experiment A, off by default. Validate each IPv4 exit packet once and
   // pass proof to the encoder or deliverer, instead of validating twice.
   bool single_pass = false;
+  // Experiment, plan phase 8, off by default. With a value above one, IPv4
+  // exit packets that are waiting together share a record, up to four, and
+  // records that carry several are accepted. The peer must have it on too:
+  // a peer without it refuses such records. Nothing ever waits to fill one.
+  unsigned aggregate = 0;
   // Most records taken per socket wakeup, 1 to 8. Four is the default.
   // One restores the scalar loop: one record, then back to the wait.
   unsigned receive_burst = 4;
@@ -475,6 +480,18 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
           if (inbound_budget == 1) skip_adapter = true;
           continue;
         }
+        if (internet && supervisor.aggregate > 1 && data.size() >= 4 && data[1] > 1) {
+          // Several packets in one record. All are checked before any is delivered.
+          std::array<Bytes, aggregate_limit> members;
+          const auto count = exit_members(data, reverse, server, members);
+          if (!count) {
+            FW_COUNT(in_denied, 1);
+            if (inbound_budget == 1) skip_adapter = true;
+            continue;
+          }
+          for (size_t i = 0; i < count; ++i) deliver_packet(packets, members[i], supervisor.traffic);
+          continue;
+        }
         if (internet && supervisor.single_pass) {
           // One framing check and one packet check, then deliver the proven bytes.
           const auto member = single_member(data);
@@ -535,7 +552,67 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         require(ep.queue(record), "packet send");
         held[holding++] = record.size() - single_header;
       };
-      for (; ready < budget; ++ready) {
+      // Phase 8 experiment. The packets of this turn share records where
+      // they fit. Each is read straight to its place behind the ones held.
+      const bool sharing = supervisor.aggregate > 1 && internet && !supervisor.single_pass && !finish_checksum &&
+                           !together;
+      static_assert(std::tuple_size<decltype(scratch)>::value >= 16 + Aggregate::room_needed);
+      Aggregate shared{std::span<Byte>(scratch).subspan(16 - single_header)};
+      // Sends the record held so far. The caller then clears it or carries a packet over.
+      auto send_shared = [&] {
+        const auto record = shared.finish();
+        if (record.empty()) return;
+        const auto payload = shared.payload();
+        const auto outcome = ep.send(record);
+        require(outcome != Sent::failed, "packet send");
+        if (outcome == Sent::dropped && !blocked) {
+          blocked = true;
+          blocked_since = Time::now();
+        }
+        if (!supervisor.traffic) return;
+        if (outcome == Sent::delivered) supervisor.traffic->sent.fetch_add(payload, std::memory_order_relaxed);
+        else supervisor.traffic->send_drops.fetch_add(1, std::memory_order_relaxed);
+      };
+      for (; sharing && ready < budget; ++ready) {
+        const auto place = shared.next().first(max_packet);
+        auto len = read(packets, place.data(), place.size());
+        FW_COUNT(adapter_reads, 1);
+        if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+          FW_COUNT(adapter_empty, 1);
+          break;
+        }
+        require(len > 0, "adapter closed");
+        if (size_t(len) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+        FW_COUNTERS(++path_counters.inner_read; path_counters.inner_read_bytes += size_t(len));
+        if (dual && place[0] >> 4 == 6) {
+          // IPv6 travels alone, as before. Send what is held first to keep the order.
+          send_shared();
+          shared.clear();
+          std::memmove(buf.data(), place.data(), size_t(len));
+          transmit(encode_v6(frame.first(single_header + len), assignment.slot(), !server));
+        } else {
+          auto checked = route;
+          if (!exit_route(checked, Bytes(place).first(len), !server)) { FW_COUNT(out_denied, 1); continue; }
+          if (shared.fits(size_t(len))) shared.add(size_t(len));
+          else {
+            // It does not fit. The record so far leaves, and this packet starts the next.
+            send_shared();
+            shared.carry(size_t(len));
+          }
+          // Nothing more can join, so it leaves now and the next packet is
+          // read to the front: a bulk transfer is never moved.
+          if (!shared.open()) {
+            send_shared();
+            shared.clear();
+          }
+        }
+        if (blocked) { ++ready; break; }
+      }
+      if (sharing) {
+        send_shared();
+        shared.clear();
+      }
+      for (; !sharing && ready < budget; ++ready) {
         auto len = read(packets, buf.data(), buf.size());
         FW_COUNT(adapter_reads, 1);
         if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {

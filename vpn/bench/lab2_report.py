@@ -51,7 +51,7 @@ def parse(path):
                  gw_ns_byte=(d1 - d0) * 1e7 / bytes_, vm_ns_byte=(v1 - v0) * 1e7 / bytes_,
                  gw_us=(d1 - d0) * 1e4 / packets if packets else 0, vm_us=(v1 - v0) * 1e4 / packets if packets else 0,
                  gw_s_gib=(d1 - d0) / 100 / (bytes_ / 2**30), vm_s_gib=(v1 - v0) / 100 / (bytes_ / 2**30),
-                 jain=jain, pss=int(c[11]))
+                 jain=jain, pss=int(c[11]), packets=packets, bytes=bytes_)
         if probe and len(probe) >= 8 and int(probe[3]):
             r.update(answered=100 * int(probe[3]) / int(probe[2]), p50=float(probe[4]), p95=float(probe[5]), p99=float(probe[6]))
         rows.append(r)
