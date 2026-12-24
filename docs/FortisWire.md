@@ -147,6 +147,20 @@ Receiver userspace  optional GRO split -> DTLS read -> validate members -> TUN w
 Receiver kernel     IPv4 input -> receiving application
 ```
 
+### Receive drain on the point worker and shared gateway
+
+This applies to the paths customers use: the embedded client loop in [point_worker.hpp](../vpn/include/point_worker.hpp) and the managed gateway dispatcher in [shared_gateway.hpp](../vpn/include/shared_gateway.hpp). The supervised benchmark worker above has its own batching and is unchanged.
+
+Each of these loops sleeps in `poll` until its UDP socket or its packet adapter has data. Before 24 December 2026 a socket wakeup read exactly one record. Each received packet therefore cost a `poll`, a receive and an adapter write. On the gateway the `poll` covers four descriptors per slot plus one, up to 129, and with 32 slots it accounted for about a third of the time spent per received record.
+
+The loops now take up to four records per wakeup by default. The budget starts at one and doubles only when the previous turn used its whole budget and the next `poll` returned within 50 µs, which shows that data was already queued. The first empty read lowers it to the depth actually found. A turn ends after eight records or 500 µs at most, the lease is rechecked before each further record, order is preserved, and a rejected record affects only itself. No turn waits for a packet, so a lone packet takes the same path as before. When both directions are ready, the worker sends as many adapter packets as it received, at least one and at most four.
+
+The wire format, keys, replay window, record limits and lifetimes are unchanged. Either peer may use any budget without the other noticing. `FW_RECEIVE_BURST=1` on the gateway or `Supervisor::receive_burst = 1` in a client restores one record per wakeup.
+
+With the kernel driver in an ARM64 guest, a gateway budget of four raised upload throughput by 48% to 89% with 32 slots and by 21% to 31% with one, and left downloads unchanged. In userspace loopback a budget of four raised throughput by 34% to 40% when the receiver was the slowest stage. See the [guide for new readers](receive-drain.md), the [client loop study](benchmarks/path-drain/README.md) and the [kernel gateway study](benchmarks/gateway-drain/README.md), including why a loopback bench can make a faster receiver look slower. Physical devices, x86-64 gateways, real links, latency tails and energy remain unmeasured.
+
+Two related corrections shipped with it. A data record refused by a full socket is now reported as dropped and no longer counted as sent traffic. And the client's renewal decision uses the larger of the records it counted and the peer's highest authenticated sequence, so that packet loss cannot hide how much of the peer's 2²⁰-record budget is spent.
+
 ### TUN and queues
 
 The [fixture](../vpn/bench/tun_fixture.hpp) opens /dev/net/tun, creates an exclusive interface with TUNSETIFF and configures addresses, point-to-point destination and MTU. Multiple queues use IFF_MULTI_QUEUE and separate descriptors on the same device. The generator runs in the same isolated namespace. The worker checks its assigned interface with TUNGETIFF. Linux routes inner packets through these interfaces. TUN remains packet based and the worker performs a separate write for each delivered packet. See the [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html).

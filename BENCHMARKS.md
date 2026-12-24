@@ -1,5 +1,8 @@
 # VPN measurements
 
+- [Receive drain with the kernel gateway driver](docs/benchmarks/gateway-drain/README.md) • 860 guest runs, none failed. A gateway budget of four raised upload throughput by 48% to 89% with 32 slots and cut CPU per delivered GiB by 26% to 46%. Downloads were unchanged. Explains why a loopback bench made a faster client look 18% slower.
+- [Receive drain in the client loop, send accounting and path counters](docs/benchmarks/path-drain/README.md) • 840 loopback runs, none failed. A budget of four raised throughput by 31% to 40% and cut worker CPU per delivered GiB by 23% to 29%. A budget of eight raised duplex loss and was not chosen.
+
 - [Concurrent client build](docs/benchmarks/pool/README.md) • Two 72-observation matrices for the fixed worker. The initial build missed two comparisons. The retained build passed all four.
 - [Supervised worker after profile separation](docs/benchmarks/point/README.md) • 72 observations passed the local mixed budget. The single-packet link still needs independent measurements.
 

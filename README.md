@@ -53,6 +53,21 @@ Both comparison columns use unrounded medians. Positive values mean more through
 
 The [36-boot comparison](papers/matrix/README.md#native-arm64-three-way-comparison) ran on an Apple M3 Max using hardware virtualisation, four virtual CPUs and 1 GiB of RAM per guest. Both tunnel endpoints ran in one guest. Internet performance and phone battery life require separate measurements.
 
+### Receive drain, on by default
+
+When records are already waiting, the client and the gateway now read up to four of them per wakeup instead of one. The old loop made three system calls for every received packet, and the first of them only asked whether data was ready. On a gateway with 32 device slots that one question cost about a third of the time spent on each received record.
+
+| Measured on one ARM64 laptop, both ends on the same machine | Change with a budget of four |
+|---|---|
+| Uploads through the kernel driver, 32 slots | **+48% to +89% throughput**, 26% to 46% less CPU per byte |
+| Uploads through the kernel driver, one slot | +21% to +31% throughput, 10% to 25% less CPU per byte |
+| Client loop when the client is the slowest stage | +34% to +40% throughput, 26% to 29% less CPU per byte |
+| Downloads, gateway side | no measurable change |
+
+The loop never waits for more data, so a single packet is handled as before. Nothing on the wire changed, and old and new peers interoperate. Set `FW_RECEIVE_BURST=1` on the gateway, or `Supervisor::receive_burst = 1` in a client, to restore one record per wakeup. Phones, real networks, x86-64 gateways and battery use have not been measured.
+
+The [receive drain guide](docs/receive-drain.md) explains the change step by step for readers new to networking. The raw data and methods are in the [client loop study](docs/benchmarks/path-drain/README.md) and the [kernel gateway study](docs/benchmarks/gateway-drain/README.md).
+
 ## Build and test
 
 Run these commands from the repository root with CMake 3.16 or later and a C++20 compiler.
@@ -82,4 +97,4 @@ The online account signature and live P-256 proof still matter. Copying a reusab
 
 The [local-v1 gateway guide](docs/direct-product-access.md) covers independent IPv4 route allocation, admission, signed authority updates and staging limits.
 
-[Headless agents and network isolation](docs/headless-agents.md) · [Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Receive drain guide](docs/receive-drain.md) · [Headless agents and network isolation](docs/headless-agents.md) · [Protocol manual](docs/FortisWire.md) · [Wire format](docs/protocol/specification.md) · [Threat model](docs/security/threat-model.md) · [Engineering guide](docs/FortisWire-agent-guide.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
