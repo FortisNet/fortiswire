@@ -161,11 +161,12 @@ struct GatewaySlot {
     if (current && (f[1].revents || f[2].revents || current->wake <= Time::now())) {
       try {
         require(!(f[2].revents & (POLLERR | POLLNVAL | POLLHUP)), "adapter lost");
+        if (f[1].revents & POLLOUT) current->blocked = false;
         const auto taken = current->drain(f[1].revents, *d.pin, buf, tun->fd, d.internet, immediate);
         // A duplex turn sends as many packets as it received, at least one.
         if (f[2].revents & POLLIN)
           current->transmit(tun->fd, buf, d.internet, finish,
-                            f[1].revents ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
+                            (f[1].revents & POLLIN) ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
       } catch (const std::exception&) { retire(); }
     }
     if (!pending && !candidate && (f[0].revents & POLLIN)) {
@@ -295,6 +296,10 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   const PathReport report{"shared-gateway"};
 #endif
   if (const auto* once = std::getenv("FW_SINGLE_PASS")) single_pass = !std::strcmp(once, "yes");
+  if (const auto* pressure = std::getenv("FW_SEND_PRESSURE")) pressure_gate = std::strcmp(pressure, "fail") != 0;
+#ifdef FW_KERNEL_GATEWAY
+  if (const auto* batch = std::getenv("FW_GATEWAY_BATCH")) gateway_batching = std::strcmp(batch, "no") != 0;
+#endif
   // Unset keeps the default of four. FW_RECEIVE_BURST=1 is the off switch.
   // Any value other than 2, 4 or 8 also selects one record per wakeup, so a
   // mistyped setting falls back to the simplest loop.
@@ -335,8 +340,9 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
       auto* f = &fds[i * 4];
       auto& sock = devices[i].udp;
       f[0] = {sock && !s.pending && now >= s.earliest ? sock->fd() : -1, POLLIN, 0};
-      f[1] = {s.current ? s.current->socket.fd() : -1, POLLIN, 0};
-      f[2] = {s.tun ? s.tun->fd : -1, POLLIN, 0};
+      const bool held = pressure_gate && s.current && s.current->blocked;
+      f[1] = {s.current ? s.current->socket.fd() : -1, short(POLLIN | (held ? POLLOUT : 0)), 0};
+      f[2] = {s.tun && !held ? s.tun->fd : -1, POLLIN, 0};
       f[3] = {s.candidate && !s.pending ? s.candidate->socket.fd() : -1, POLLIN, 0};
       if (sock && s.earliest > now) until = std::min(until, s.earliest);
       if (s.current) until = std::min(until, s.current->wake);

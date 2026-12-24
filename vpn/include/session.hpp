@@ -257,9 +257,106 @@ class Endpoint {
     return false;
   }
 #ifdef FW_KERNEL_GATEWAY
-  bool bind_gateway(int control) {
-    return ready() && records_ && records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended());
+  bool bind_gateway(int control, bool allow_batch = false) {
+    return ready() && records_ &&
+           records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended(), allow_batch);
   }
+  unsigned gateway_batch() const { return records_ ? records_->batch() : 0; }
+  // Seal and send the first `slots` slots in one driver entry. Every
+  // processed slot spends one write of the lifetime. False retires the
+  // endpoint: the call was refused or the driver reported a failed record.
+  bool send_batch(experimental::GatewayBatch& b, unsigned slots) {
+    using Batch = experimental::GatewayBatch;
+    if (!ready() || !records_ || !records_->send_batch(b, slots)) { retired_ = true; return false; }
+    lifetime_.remaining -= std::min<uint32_t>(lifetime_.remaining, b.done);
+    for (unsigned i = 0; i < b.done; ++i) {
+      const auto outcome = b.record[i].outcome;
+      if (outcome == Batch::delivered) {
+        FW_COUNTERS(++path_counters.records_sent; path_counters.records_sent_bytes += b.record[i].length);
+      } else if (outcome == Batch::dropped) {
+        FW_COUNT(send_dropped, 1);
+      } else {
+        FW_COUNT(send_failed, 1);
+        retired_ = true;
+        return false;
+      }
+    }
+    return true;
+  }
+  // Receive up to `slots` records in one driver entry. Returns the slots
+  // processed. A refused call ends the endpoint, as a failed read does.
+  unsigned receive_batch(experimental::GatewayBatch& b, unsigned slots) {
+    using Batch = experimental::GatewayBatch;
+    idle_ = false;
+    if (!ready() || !records_) return 0;
+    require(records_->receive_batch(b, slots), "kernel receive");
+    idle_ = records_->idle();
+    FW_COUNT(receive_calls, 1);
+    for (unsigned i = 0; i < b.done; ++i) {
+      const auto outcome = b.record[i].outcome;
+      if (outcome == Batch::empty) FW_COUNT(receive_empty, 1);
+      else if (outcome != Batch::delivered) FW_COUNT(receive_rejected, 1);
+      else if (b.data[i][0] == 2) FW_COUNT(controls_received, 1);
+      else FW_COUNTERS(++path_counters.records_received; path_counters.records_received_bytes += b.record[i].length);
+    }
+    return b.done;
+  }
+#endif
+  // Userspace record owner only. With this on, a send that a full socket
+  // refuses loses that one record and keeps the session. DTLS records and the
+  // kernel gateway keep their own rules.
+  void tolerate_send_pressure([[maybe_unused]] bool yes) {
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+    if (records_) records_->tolerate_pressure(yes);
+#endif
+  }
+  // Userspace record owner on Linux and Android only. Up to `records`
+  // datagrams per receive or send call. Zero or one keeps one call each.
+  void socket_batch([[maybe_unused]] unsigned records, [[maybe_unused]] bool segment = false) {
+#if (defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)) && defined(__linux__)
+    if (records_) {
+      records_->socket_batch(records);
+      records_->socket_segment(segment && records > 1);
+    }
+#endif
+  }
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+  unsigned socket_batching() const { return records_ ? records_->socket_batching() : 0; }
+  unsigned pending() const { return records_ ? records_->pending() : 0; }
+  bool batch_drained() const { return records_ && records_->drained(); }
+#else
+  unsigned socket_batching() const { return 0; }
+  unsigned pending() const { return 0; }
+  bool batch_drained() const { return false; }
+#endif
+#if (defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)) && defined(__linux__)
+  // Seal a record now and hold it for flush(). It spends one write at once.
+  bool queue(Bytes plain) {
+    if (!ready() || !records_ || plain.empty() || plain.size() > capacity() || !records_->queue(plain)) {
+      retired_ = true;
+      return false;
+    }
+    --lifetime_.remaining;
+    return true;
+  }
+  // Send everything queued in one call. Returns the number the socket took,
+  // in order, or -1 after a hard error, which retires the endpoint.
+  int flush() {
+    const unsigned queued = records_ ? records_->queued() : 0;
+    if (!queued) return 0;
+    const int sent = records_->flush(SSL_get_fd(ssl_.get()));
+    if (sent < 0) {
+      retired_ = true;
+      FW_COUNT(send_failed, 1);
+      return -1;
+    }
+    FW_COUNT(records_sent, unsigned(sent));
+    FW_COUNT(send_dropped, queued - unsigned(sent));
+    return sent;
+  }
+#else
+  bool queue(Bytes) { return false; }
+  int flush() { return 0; }
 #endif
   uint32_t writes_left() const { return lifetime_.remaining; }
   // Lower bound on the peer's spent sequences, from authenticated records only.

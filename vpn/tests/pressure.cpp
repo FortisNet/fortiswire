@@ -122,7 +122,9 @@ static void association_accounting() {
   require(ready && remote.state->active(), "association activation");
   session.drain();
 
-  // Outbound. More packets than the descriptor accepts.
+  // Outbound. More packets than the descriptor accepts. First without the
+  // gate, to check the accounting of every packet read.
+  pressure_gate = false;
   Pool pool;
   constexpr size_t size = 1200, offered = 48;
   synthetic(pool, 0, size, Route{{1, 1, 1, 1}, {192, 0, 2, 1}});
@@ -139,6 +141,25 @@ static void association_accounting() {
   require(on_wire == c.records_sent, "delivered records differ from the descriptor");
   require(remote.ep.ready() && remote.state->valid(Time::now()), "pressure ended the association");
   require(c.turn[4] == offered / 4 && c.adapter_empty == offered - offered / 4, "turn sizes");
+
+  // With the gate, one turn stops at the first refused send and leaves the
+  // rest in the adapter, so no further sequence is spent on a full socket.
+  pressure_gate = true;
+  remote.blocked = false;
+  for (size_t i = 0; i < 16; ++i)
+    require(write(tun.fd[0], pool.writable(0).data(), size) == ssize_t(size), "adapter enqueue");
+  path_counters = {};
+  for (int turn = 0; turn < 8 && !remote.blocked; ++turn) remote.transmit(tun.fd[1], scratch, true, false, 4);
+  c = now_counted();
+  require(remote.blocked && c.send_dropped == 1 && c.inner_read < 16 && c.sequences == c.inner_read,
+          "gate did not stop at the first refused send");
+  const auto spent = c.sequences;
+  remote.transmit(tun.fd[1], scratch, true, false, 4);
+  require(now_counted().sequences == spent && now_counted().adapter_reads == c.adapter_reads,
+          "a blocked slot read its adapter");
+  remote.blocked = false;
+  session.drain();
+  for (Byte rest[2048]; read(tun.fd[1], rest, sizeof rest) > 0;) {}
 
   // Inbound. More records than the adapter accepts.
   constexpr size_t inbound = 32;

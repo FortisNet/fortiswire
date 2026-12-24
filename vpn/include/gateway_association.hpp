@@ -9,6 +9,19 @@ static unsigned receive_burst = 4;
 // packet once on the plain path. Translated slots, trial traffic, restricted
 // sessions and IPv6 keep the existing two-pass code.
 static bool single_pass = false;
+// After a refused send, leave the slot's adapter alone until its socket is
+// writable. FW_SEND_PRESSURE=fail restores reading and dropping regardless.
+static bool pressure_gate = true;
+#ifdef FW_KERNEL_GATEWAY
+// On by default. An association uses the driver's batch calls when the
+// driver offers them, and the scalar read and write when it does not.
+// FW_GATEWAY_BATCH=no forces the scalar calls.
+static bool gateway_batching = true;
+static experimental::GatewayBatch& batch_buffer() {
+  static experimental::GatewayBatch buffer;
+  return buffer;
+}
+#endif
 struct Association {
   ReceiveDrain receive{receive_burst};
   Socket socket;
@@ -59,7 +72,7 @@ struct Association {
       else require(ep.authorized_peer(pin), "peer pin");
 #ifdef FW_KERNEL_GATEWAY
       if (ep.data_suite() == experimental::data_cipher)
-        require(ep.bind_gateway(factory), "gateway key installation");
+        require(ep.bind_gateway(factory, gateway_batching), "gateway key installation");
 #endif
       state.emplace(true, now, ep.extended());
       control(now);
@@ -71,6 +84,11 @@ struct Association {
     auto data = ep.read(buf);
     if (data.empty()) return false;
     ++accepted_;
+    return handle(data, now, tun, internet);
+  }
+
+  // One authenticated record, from the scalar read or from a batch slot.
+  bool handle(Bytes data, Time::time_point now, int tun, bool internet) {
     if (data[0] == 2) {
       require(data.size() >= 8 && data.size() <= 776 && assignment.observe(data[7], !data[2] && !read16(data, 5)), "assignment");
       const auto ticket = std::string_view(reinterpret_cast<const char*>(data.data()+8), data.size()-8);
@@ -145,6 +163,29 @@ struct Association {
       advance(events, pin, buf, tun, internet);
       return 0;
     }
+#ifdef FW_KERNEL_GATEWAY
+    if (ep.gateway_batch() && receive.maximum > 1) {
+      // One driver entry returns whatever is queued, up to the maximum, and
+      // says when the socket is empty. No adaptive budget is needed: asking
+      // for more than is there costs no extra system call.
+      auto now = Time::now();
+      require(!(events & (POLLERR | POLLNVAL | POLLHUP)), "UDP lost");
+      require(ep.ready() && state->valid(now), "expired");
+      if (now >= wake) control(now);
+      auto& batch = batch_buffer();
+      const auto done = ep.receive_batch(batch, unsigned(receive.maximum));
+      const auto first = accepted_;
+      for (unsigned i = 0; i < done; ++i) {
+        if (batch.record[i].outcome != experimental::GatewayBatch::delivered) continue;
+        // The lease is rechecked before every record is acted on.
+        now = Time::now();
+        require(ep.ready() && state->valid(now), "expired");
+        ++accepted_;
+        handle(Bytes(batch.data[i], batch.record[i].length), now, tun, internet);
+      }
+      return accepted_ - first;
+    }
+#endif
     const size_t budget = receive.budget(immediate);
     const auto turn = Time::now();
     const auto before = accepted_;
@@ -159,6 +200,25 @@ struct Association {
     return accepted_ - before;
   }
   uint64_t accepted_ = 0;
+  bool blocked = false;  // the last send was refused by a full socket
+
+  // Policy and framing for one packet read into `frame` after its header.
+  // Returns the record to seal, or nothing when the packet is refused.
+  Bytes outbound(std::span<Byte> frame, size_t n, bool internet, bool finish) {
+    auto buf = frame.subspan(single_header);
+    if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) return {};
+    if (dual && buf[0] >> 4 == 6) return encode_v6(frame.first(single_header + n), assignment.slot(), false);
+    const auto leased = lease_route(local_slot);
+    Route route{leased.destination, leased.source};
+    if (internet && !exit_route(route, Bytes(buf).first(n), false)) return {};
+    if (internet && finish) finish_tcp_checksum(buf.first(n));
+    if (local_slot != assignment.slot()) {
+      if (!route.permits(Bytes(buf).first(n))) return {};
+      map_host(buf.first(n), false, assignment.slot());
+      route.destination = lease_route(assignment.slot()).source;
+    }
+    return encode_single_in_place(frame.first(single_header + n), route);
+  }
 
   void transmit(int tun, Scratch& scratch, bool internet, bool finish, int budget) {
     auto frame = std::span(scratch).subspan<16 - single_header>();
@@ -168,13 +228,43 @@ struct Association {
     uint64_t taken = 0;
     struct Turn { uint64_t& n; ~Turn() { path_counters.took(n); } } turn{taken};
 #endif
+#ifdef FW_KERNEL_GATEWAY
+    if (ep.gateway_batch() && budget > 1 && !single_pass) {
+      // Read the packets this turn allows straight into batch slots, then
+      // seal and send them with one driver entry. Order is the read order.
+      using Batch = experimental::GatewayBatch;
+      auto& batch = batch_buffer();
+      unsigned filled = 0;
+      while (budget-- && filled < ep.gateway_batch() && !(blocked && pressure_gate)) {
+        require(state->valid(Time::now()) && ep.ready(), "expired");
+        auto slot = std::span<Byte>(batch.data[filled], Batch::slot);
+        auto room = slot.subspan(single_header);
+        auto n = read(tun, room.data(), room.size());
+        FW_COUNT(adapter_reads, 1);
+        if (n < 0 && (errno == EAGAIN || errno == EINTR)) { FW_COUNT(adapter_empty, 1); break; }
+        require(n > 0, "adapter closed");
+        if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+        FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
+        const auto record = outbound(slot, size_t(n), internet, finish);
+        if (record.empty()) { FW_COUNT(out_denied, 1); continue; }
+        batch.record[filled++].length = uint16_t(record.size());
+      }
+      if (!filled) return;
+      require(ep.send_batch(batch, filled), "packet send");
+      for (unsigned i = 0; i < batch.done; ++i)
+        if (batch.record[i].outcome == Batch::dropped) blocked = true;
+      return;
+    }
+#endif
     // A refused datagram loses only its own packet. Only a failed write ends
     // the association. Neither outcome may be retried with the same bytes.
     auto send = [&](Bytes record) {
       if (record.empty()) { FW_COUNT(out_denied, 1); return; }
-      require(ep.send(record) != Sent::failed, "packet send");
+      const auto outcome = ep.send(record);
+      require(outcome != Sent::failed, "packet send");
+      if (outcome == Sent::dropped) blocked = true;
     };
-    while (budget--) {
+    while (budget-- && !(blocked && pressure_gate)) {
       require(state->valid(Time::now()) && ep.ready(), "expired");
       auto n = read(tun, buf.data(), buf.size());
       FW_COUNT(adapter_reads, 1);
@@ -182,26 +272,15 @@ struct Association {
       require(n > 0, "adapter closed");
       if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
       FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
-      if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) { FW_COUNT(out_denied, 1); continue; }
-      if (dual && buf[0] >> 4 == 6) {
-        send(encode_v6(frame.first(single_header + n), assignment.slot(), false));
-        continue;
-      }
-      Route route{leased.destination, leased.source};
-      if (single_pass && internet && !finish && local_slot == assignment.slot()) {
+      if (single_pass && internet && !finish && local_slot == assignment.slot() && !admission.restricted &&
+          !(dual && buf[0] >> 4 == 6)) {
+        Route route{leased.destination, leased.source};
         const auto view = exit_checked(route, Bytes(buf).first(n), false);
         if (!view) { FW_COUNT(out_denied, 1); continue; }
         send(encode_single_checked(frame.first(single_header + n), view));
         continue;
       }
-      if (internet && !exit_route(route, Bytes(buf).first(n), false)) { FW_COUNT(out_denied, 1); continue; }
-      if (internet && finish) finish_tcp_checksum(buf.first(n));
-      if (local_slot != assignment.slot()) {
-        if (!route.permits(Bytes(buf).first(n))) { FW_COUNT(out_denied, 1); continue; }
-        map_host(buf.first(n), false, assignment.slot());
-        route.destination = lease_route(assignment.slot()).source;
-      }
-      send(encode_single_in_place(frame.first(single_header + n), route));
+      send(outbound(frame, size_t(n), internet, finish));
     }
   }
 };

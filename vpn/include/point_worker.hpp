@@ -82,10 +82,22 @@ struct Supervisor {
   bool rapid_controls = false;
   std::string_view admission{}; // borrowed for this synchronous transfer only
   X509* renewed_certificate = nullptr; // borrowed during transfer
-  // Opt-in for mobile clients. Ask for renewal early enough that this many
-  // milliseconds of traffic at the observed record rate still fit. Zero
-  // keeps the fixed reserve.
-  unsigned renewal_headroom_ms = 0;
+  // For mobile clients. Ask for renewal early enough that this many
+  // milliseconds of traffic at the observed record rate still fit, up to
+  // half a key. At low rates this equals the fixed reserve. Zero keeps the
+  // fixed reserve at every rate.
+  unsigned renewal_headroom_ms = 3000;
+  // Off by default. On Linux and Android, receive and send up to this many
+  // datagrams per system call on the userspace record path. Zero or one
+  // keeps one call per datagram.
+  unsigned socket_batch = 0;
+  // Off by default, and only with socket_batch. Send equal-length datagrams
+  // of one turn through UDP_SEGMENT.
+  bool socket_segment = false;
+  // A send refused by a full socket loses that packet and keeps the session.
+  // The worker then leaves the adapter alone until the socket is writable.
+  // False restores the old rule: the first refused send ends the session.
+  bool send_pressure = true;
   // Experiment A, off by default. Validate each IPv4 exit packet once and
   // pass proof to the encoder or deliverer, instead of validating twice.
   bool single_pass = false;
@@ -171,6 +183,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   Endpoint ep(credentials, sock, server);
   handshake(ep, sock.fd(), supervisor.input);
   require(ep.authorized_peer(*pinned), "peer pin");
+  ep.tolerate_send_pressure(supervisor.send_pressure);
+  ep.socket_batch(supervisor.socket_batch, supervisor.socket_segment);
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_LONDON)
   if (server && internet)
     require(ep.bind_gateway(supervisor.gateway), "kernel session installation");
@@ -207,6 +221,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     }
     return ep.write(extended);
   };
+  // Set by a refused send. While it is set the adapter is not read, so the
+  // backlog stays in the adapter queue instead of spending sequences on
+  // records the socket will refuse.
+  bool blocked = false;
+  Time::time_point blocked_since{};
   auto transmit = [&](Bytes record) {
     if (record.empty()) {
       FW_COUNT(out_denied, 1);
@@ -214,6 +233,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     }
     const auto outcome = ep.send(record);
     require(outcome != Sent::failed, "packet send");
+    if (outcome == Sent::dropped && !blocked) {
+      blocked = true;
+      blocked_since = Time::now();
+    }
     if (!supervisor.traffic) return;
     if (outcome == Sent::delivered)
       supervisor.traffic->sent.fetch_add(record.size() - single_header, std::memory_order_relaxed);
@@ -260,7 +283,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         meter->fast.store(fast, std::memory_order_relaxed);
       }
     }
-    if (now >= next) {
+    // A control that is due while the socket is full waits for room, for at
+    // most three seconds. After that it is attempted regardless.
+    const bool hold_control = blocked && now >= next && now - blocked_since < 3s;
+    if (now >= next && !hold_control) {
       FW_COUNTERS(path_counters.late(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now - next).count())));
       require(send_control(), "control write");
       if (!fast) {
@@ -273,9 +299,15 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
                                              quality.jitterMs(), quality.lossPermille());
       }
     }
-    pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
-    auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
-    auto n = poll(fds, 3, int(delay));
+    pollfd fds[]{{supervisor.input, POLLIN, 0},
+                 {sock.fd(), short(POLLIN | (blocked ? POLLOUT : 0)), 0},
+                 {state.active() && !blocked ? packets : -1, POLLIN, 0}};
+    auto delay = hold_control ? 20 : std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
+    // Datagrams already taken from the socket by a batched receive are
+    // handled now. The wait must not sleep on them.
+    const bool carried = ep.pending() > 0;
+    auto n = poll(fds, 3, carried ? 0 : int(delay));
+    if (carried && n >= 0) fds[1].revents |= POLLIN;
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "wait");
     FW_COUNTERS(++path_counters.wakeups; path_counters.timeouts += !n;
@@ -327,14 +359,23 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       next = now;
     }
     for (auto& fd : fds) require(!(fd.revents & (POLLNVAL | POLLERR | POLLHUP)), "descriptor lost");
+    if (fds[1].revents & POLLOUT) {
+      blocked = false;
+      // A held control goes out first, before the adapter is read again.
+      if (now >= next) continue;
+    }
     size_t inbound_taken = 0;
     if (fds[1].revents & POLLIN) {
      // One iteration is the scalar path. Later iterations only run when the
      // opt-in budget allows, and stop at the first read that finds nothing.
      const auto turn = now;
-     const size_t inbound_budget = receive.budget(waited < immediate_wake);
+     // With socket batching one call returns what is queued, up to the
+     // maximum, so the adaptive budget is not needed to avoid empty reads.
+     const size_t inbound_budget = ep.socket_batching() > 1 ? std::max<size_t>(receive.maximum, ep.pending())
+                                                            : receive.budget(waited < immediate_wake);
      bool drained = false, skip_adapter = false;
      for (size_t attempt = 0; inbound_taken < inbound_budget && attempt < 2 * ReceiveDrain::ceiling; ++attempt) {
+      if (attempt && ep.batch_drained()) { drained = true; break; }
       if (attempt) {
         // Recheck the lease between records and bound the time of one turn.
         now = Time::now();
@@ -472,6 +513,17 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       const size_t budget = !burst ? 1 : !fds[1].revents ? std::min<size_t>(4, drain.limit)
                                        : std::clamp<size_t>(inbound_taken, 1, 4);
       size_t ready = 0;
+      // With socket batching the turn's records are sealed as they are read
+      // and leave together at the end, in the order they were read.
+      const bool together = ep.socket_batching() > 1 && budget > 1;
+      std::array<size_t, 8> held{};
+      size_t holding = 0;
+      auto emit = [&](Bytes record) {
+        if (!together) { transmit(record); return; }
+        if (record.empty()) { FW_COUNT(out_denied, 1); return; }
+        require(ep.queue(record), "packet send");
+        held[holding++] = record.size() - single_header;
+      };
       for (; ready < budget; ++ready) {
         auto len = read(packets, buf.data(), buf.size());
         FW_COUNT(adapter_reads, 1);
@@ -484,7 +536,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         FW_COUNTERS(++path_counters.inner_read; path_counters.inner_read_bytes += size_t(len));
         if (dual && buf[0] >> 4 == 6) {
           auto record = encode_v6(frame.first(single_header + len), assignment.slot(), !server);
-          transmit(record);
+          emit(record);
           continue;
         }
         if (internet && supervisor.single_pass && !finish_checksum) {
@@ -497,7 +549,22 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) { FW_COUNT(out_denied, 1); continue; }
         if (finish_checksum) finish_tcp_checksum(buf.first(len));
         auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
-        transmit(record);
+        emit(record);
+        if (blocked) { ++ready; break; }
+      }
+      if (holding) {
+        const int accepted = ep.flush();
+        require(accepted >= 0, "packet send");
+        if (size_t(accepted) < holding && !blocked) {
+          blocked = true;
+          blocked_since = Time::now();
+        }
+        if (supervisor.traffic) {
+          uint64_t bytes = 0;
+          for (int i = 0; i < accepted; ++i) bytes += held[size_t(i)];
+          supervisor.traffic->sent.fetch_add(bytes, std::memory_order_relaxed);
+          supervisor.traffic->send_drops.fetch_add(holding - size_t(accepted), std::memory_order_relaxed);
+        }
       }
       FW_COUNTERS(path_counters.took(ready));
       if (burst && !fds[1].revents) {

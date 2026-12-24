@@ -38,6 +38,9 @@ int main(int argc, char** argv) {
   require(argc >= 5 && argc <= 7, "usage: path LABEL up|down|duplex SIZE PACKETS [RECEIVE_BURST [single]]");
   const unsigned burst = argc >= 6 ? integer(argv[5], 8) : 1;
   const bool single = argc == 7 && std::string_view(argv[6]) == "single";
+  // "sockbatch" as the seventh argument turns socket batching on at both ends.
+  const bool segment = argc == 7 && std::string_view(argv[6]) == "sockgso";
+  const unsigned socket_batch = argc == 7 && (std::string_view(argv[6]) == "sockbatch" || segment) ? 4 : 0;
   const std::string_view direction = argv[2];
   const size_t size = integer(argv[3], inner_mtu);
   const size_t packets = integer(argv[4], 900000);
@@ -58,6 +61,8 @@ int main(int argc, char** argv) {
     s.counters = &server_counters;
     s.receive_burst = burst;
     s.single_pass = single;
+    s.socket_batch = socket_batch;
+    s.socket_segment = segment;
     try { transfer(true, link.b, exit_adapter.pair[1], true, 1, nullptr, true, s); } catch (const std::exception&) {}
   });
   std::thread local([&] {
@@ -65,6 +70,8 @@ int main(int argc, char** argv) {
     s.counters = &client_counters;
     s.receive_burst = burst;
     s.single_pass = single;
+    s.socket_batch = socket_batch;
+    s.socket_segment = segment;
     try { transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, s); } catch (const std::exception&) {}
   });
   client.expect('P');
