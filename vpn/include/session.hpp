@@ -11,6 +11,7 @@
 #include "cipher_policy.hpp"
 #include "fortiswire.hpp"
 #include "record.hpp"
+#include "path_counters.hpp"
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <chrono>
@@ -256,60 +257,218 @@ class Endpoint {
     return false;
   }
 #ifdef FW_KERNEL_GATEWAY
-  bool bind_gateway(int control) {
-    return ready() && records_ && records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended());
+  bool bind_gateway(int control, bool allow_batch = false) {
+    return ready() && records_ &&
+           records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended(), allow_batch);
+  }
+  unsigned gateway_batch() const { return records_ ? records_->batch() : 0; }
+  // Seal and send the first `slots` slots in one driver entry. Every
+  // processed slot spends one write of the lifetime. False retires the
+  // endpoint: the call was refused or the driver reported a failed record.
+  bool send_batch(experimental::GatewayBatch& b, unsigned slots) {
+    using Batch = experimental::GatewayBatch;
+    if (!ready() || !records_ || !records_->send_batch(b, slots)) { retired_ = true; return false; }
+    lifetime_.remaining -= std::min<uint32_t>(lifetime_.remaining, b.done);
+    for (unsigned i = 0; i < b.done; ++i) {
+      const auto outcome = b.record[i].outcome;
+      if (outcome == Batch::delivered) {
+        FW_COUNTERS(++path_counters.records_sent; path_counters.records_sent_bytes += b.record[i].length);
+      } else if (outcome == Batch::dropped) {
+        FW_COUNT(send_dropped, 1);
+      } else {
+        FW_COUNT(send_failed, 1);
+        retired_ = true;
+        return false;
+      }
+    }
+    return true;
+  }
+  // Receive up to `slots` records in one driver entry. Returns the slots
+  // processed. A refused call ends the endpoint, as a failed read does.
+  unsigned receive_batch(experimental::GatewayBatch& b, unsigned slots) {
+    using Batch = experimental::GatewayBatch;
+    idle_ = false;
+    if (!ready() || !records_) return 0;
+    require(records_->receive_batch(b, slots), "kernel receive");
+    idle_ = records_->idle();
+    FW_COUNT(receive_calls, 1);
+    for (unsigned i = 0; i < b.done; ++i) {
+      const auto outcome = b.record[i].outcome;
+      if (outcome == Batch::empty) FW_COUNT(receive_empty, 1);
+      else if (outcome != Batch::delivered) FW_COUNT(receive_rejected, 1);
+      else if (b.data[i][0] == 2) FW_COUNT(controls_received, 1);
+      else FW_COUNTERS(++path_counters.records_received; path_counters.records_received_bytes += b.record[i].length);
+    }
+    return b.done;
   }
 #endif
-  uint32_t writes_left() const { return lifetime_.remaining; }
-  size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
-  bool write(Bytes plain) {
-    if (plain.empty() || plain.size() > capacity()) return false;
-    ERR_clear_error();
+  // Userspace record owner only. With this on, a send that a full socket
+  // refuses loses that one record and keeps the session. DTLS records and the
+  // kernel gateway keep their own rules.
+  void tolerate_send_pressure([[maybe_unused]] bool yes) {
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+    if (records_) records_->tolerate_pressure(yes);
+#endif
+  }
+  // Userspace record owner on Linux and Android only. Up to `records`
+  // datagrams per receive or send call. Zero or one keeps one call each.
+  void socket_batch([[maybe_unused]] unsigned records, [[maybe_unused]] bool segment = false) {
+#if (defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)) && defined(__linux__)
     if (records_) {
-      if (!records_->write(SSL_get_fd(ssl_.get()), plain)) { retired_ = true; return false; }
-      --lifetime_.remaining;
-      return true;
+      records_->socket_batch(records);
+      records_->socket_segment(segment && records > 1);
     }
 #endif
-    int n = SSL_write(ssl_.get(), plain.data(), int(plain.size()));
-    // Never retry with a different buffer after an incomplete DTLS write.
-    if (n != int(plain.size())) {
+  }
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+  unsigned socket_batching() const { return records_ ? records_->socket_batching() : 0; }
+  unsigned pending() const { return records_ ? records_->pending() : 0; }
+  bool batch_drained() const { return records_ && records_->drained(); }
+#else
+  unsigned socket_batching() const { return 0; }
+  unsigned pending() const { return 0; }
+  bool batch_drained() const { return false; }
+#endif
+#if (defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)) && defined(__linux__)
+  // Seal a record now and hold it for flush(). It spends one write at once.
+  bool queue(Bytes plain) {
+    if (!ready() || !records_ || plain.empty() || plain.size() > capacity() || !records_->queue(plain)) {
       retired_ = true;
       return false;
     }
     --lifetime_.remaining;
     return true;
   }
-  // Read a full TLS plaintext to reject oversize input instead of accepting a truncated prefix.
-  Bytes read(std::span<Byte, 16384> scratch) {
-    if (!ready()) return {};
-    ERR_clear_error();
+  // Send everything queued in one call. Returns the number the socket took,
+  // in order, or -1 after a hard error, which retires the endpoint.
+  int flush() {
+    const unsigned queued = records_ ? records_->queued() : 0;
+    if (!queued) return 0;
+    const int sent = records_->flush(SSL_get_fd(ssl_.get()));
+    if (sent < 0) {
+      retired_ = true;
+      FW_COUNT(send_failed, 1);
+      return -1;
+    }
+    FW_COUNT(records_sent, unsigned(sent));
+    FW_COUNT(send_dropped, queued - unsigned(sent));
+    return sent;
+  }
+#else
+  bool queue(Bytes) { return false; }
+  int flush() { return 0; }
+#endif
+  uint32_t writes_left() const { return lifetime_.remaining; }
+  // Lower bound on the peer's spent sequences, from authenticated records only.
+  uint32_t peer_writes() const {
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+    if (records_) return records_->peer_sequences();
+#endif
+    return 0;
+  }
+  size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
+  // A dropped record still spends one write of the lifetime. It never retires
+  // the endpoint and must not be reported as sent traffic.
+  bool write(Bytes plain) { return send(plain) != Sent::failed; }
+  Sent send(Bytes plain) {
+    const auto outcome = send_record(plain);
+    if (outcome == Sent::failed) FW_COUNT(send_failed, 1);
+    else if (outcome == Sent::dropped) FW_COUNT(send_dropped, 1);
+    else if (plain.front() == 2) FW_COUNT(controls_sent, 1);
+    else FW_COUNTERS(++path_counters.records_sent; path_counters.records_sent_bytes += plain.size());
+    return outcome;
+  }
+
+ private:
+  Sent send_record(Bytes plain) {
+    if (plain.empty() || plain.size() > capacity()) return Sent::failed;
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
+      // No OpenSSL I/O call follows, so its error queue is left alone here.
+      // Clearing it cost more instructions than the rest of this function.
+      // FW_CLEAR_ERRORS_PER_RECORD restores the old order for comparison.
+#ifdef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
+      const auto outcome = records_->write(SSL_get_fd(ssl_.get()), plain);
+      if (outcome == Sent::failed) { retired_ = true; return outcome; }
+      --lifetime_.remaining;
+      return outcome;
+    }
+#endif
+    // SSL_get_error needs an empty error queue before the call it judges.
+    ERR_clear_error();
+    int n = SSL_write(ssl_.get(), plain.data(), int(plain.size()));
+    FW_COUNT(send_calls, 1);
+    // Never retry with a different buffer after an incomplete DTLS write.
+    if (n != int(plain.size())) {
+      retired_ = true;
+      return Sent::failed;
+    }
+    FW_COUNT(sequences, 1);
+    --lifetime_.remaining;
+    return Sent::delivered;
+  }
+
+ public:
+  // Read a full TLS plaintext to reject oversize input instead of accepting a truncated prefix.
+  Bytes read(std::span<Byte, 16384> scratch) {
+    const auto data = read_record(scratch);
+    FW_COUNT(receive_calls, 1);
+    if (data.empty()) {
+      if (idle_) FW_COUNT(receive_empty, 1);
+      else FW_COUNT(receive_rejected, 1);
+    } else if (data.front() == 2) FW_COUNT(controls_received, 1);
+    else FW_COUNTERS(++path_counters.records_received; path_counters.records_received_bytes += data.size());
+    return data;
+  }
+  // True when the last read found the socket empty. A rejected record is not idle.
+  bool idle() const { return idle_; }
+
+ private:
+  bool idle_ = false;
+  Bytes read_record(std::span<Byte, 16384> scratch) {
+    idle_ = false;
+    if (!ready()) return {};
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+    if (records_) {
+#ifdef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
       const int fd = SSL_get_fd(ssl_.get());
       // Once the peer has sent an authenticated application record, its
       // handshake is complete. Avoid an extra syscall on every later packet.
-      if (records_->received()) return records_->read(fd, scratch);
-      Byte first;
-      if (recv(fd, &first, 1, MSG_PEEK) != 1 || first == experimental::Records::marker)
-        return records_->read(fd, scratch);
+      if (records_->received() || recv(fd, &first_, 1, MSG_PEEK) != 1 ||
+          first_ == experimental::Records::marker) {
+        const auto data = records_->read(fd, scratch);
+        idle_ = data.empty() && records_->idle();
+        return data;
+      }
       // Leave retransmitted handshake flights to OpenSSL. Never accept
       // DTLS application data once both peers selected AEGIS.
+#ifndef FW_CLEAR_ERRORS_PER_RECORD
+      ERR_clear_error();
+#endif
       int result = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
       if (result <= 0) retry(result);
       else retired_ = true;
       return {};
     }
 #endif
+    // SSL_get_error needs an empty error queue before the call it judges.
+    ERR_clear_error();
     int n = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
     if (n <= 0) {
-      retry(n);
+      // OpenSSL reports an empty socket and a discarded record the same way.
+      idle_ = retry(n);
       return {};
     }
     if (size_t(n) > max_plain) return {};
     return scratch.first(n);
   }
+  Byte first_ = 0;
+
+ public:
   bool extended() const { return ready() && adaptive::selected(ssl_.get()); }
   unsigned spread() const {
     unsigned char value{};

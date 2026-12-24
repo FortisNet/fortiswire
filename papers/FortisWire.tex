@@ -526,6 +526,8 @@ The size sweep in Section 17 changes the packet limit while holding the AEGIS pa
 \input{experiments}
 \input{wireguard-studies}
 \input{crossover}
+\input{receive-drain}
+\input{later-changes}
 
 \section{Reproducibility}
 The published scripts generate the quantitative comparisons. Tables 1--5 and 9 show the app in 42 LinuxKit trials and the kernel in a separate ARM64 study. Each kernel comparison uses the WireGuard boot with the same workload and repetition. The 36 boots cover three implementations, four workloads and three repetitions. The summary includes all three implementations. Sections 17--19 report separate experiments on the same host, and Tables 6--8 come from 63 packet trials, 18 session runs and 12 registry timings. A fresh experiment samples a different scheduler and host state, so new trials belong beside these ranges and not inside them. The last page describes the ARM64 study.
@@ -588,6 +590,20 @@ The research quotations in Sections 21 and 22 refer to the linked editions in th
 \bibitem{inlinewg} M. Barone, D. Miola, F. Parola and F. Risso. \href{https://netdevconf.org/0x18/docs/netdev-0x18-paper23-talk-paper.pdf}{Achieving Linear CPU Scaling in WireGuard with an Efficient Multi-tunnel Architecture}. Netdev 0x18, 2024.
 \bibitem{wgproof} B. Lipp, B. Blanchet and K. Bhargavan. \href{https://bblanche.gitlabpages.inria.fr/publications/LippBlanchetBhargavanEuroSP19.pdf}{A Mechanised Cryptographic Proof of the WireGuard Virtual Private Network Protocol}. IEEE European Symposium on Security and Privacy, 2019.
 \bibitem{wgcode} L. Arquint, M. Schwerhoff, V. Mehta and P. Müller. \href{https://pm.inf.ethz.ch/publications/ArquintSchwerhoffMehtaMueller23.pdf}{A Generic Methodology for the Modular Verification of Security Protocol Implementations}. ACM Conference on Computer and Communications Security, 2023.
+\bibitem{flexsc} L. Soares and M. Stumm. \href{https://www.usenix.org/conference/osdi10/flexsc-flexible-system-call-scheduling-exception-less-system-calls}{FlexSC: Flexible System Call Scheduling with Exception-Less System Calls}. USENIX Symposium on Operating Systems Design and Implementation, 2010.
+\bibitem{quic} A. Langley et al. \href{https://doi.org/10.1145/3098822.3098842}{The QUIC Transport Protocol: Design and Internet-Scale Deployment}. ACM SIGCOMM, 2017.
+\bibitem{livelock} J. C. Mogul and K. K. Ramakrishnan. \href{https://doi.org/10.1145/263326.263335}{Eliminating Receive Livelock in an Interrupt-Driven Kernel}. ACM Transactions on Computer Systems 15(3), 1997.
+\bibitem{napi} J. H. Salim, R. Olsson and A. Kuznetsov. \href{https://www.usenix.org/conference/als-01/beyond-softnet}{Beyond Softnet}. 5th Annual Linux Showcase and Conference, USENIX, 2001.
+\bibitem{netmap} L. Rizzo. \href{https://www.usenix.org/conference/atc12/technical-sessions/presentation/rizzo}{netmap: A Novel Framework for Fast Packet I/O}. USENIX Annual Technical Conference, 2012.
+\bibitem{ix} A. Belay, G. Prekas, A. Klimovic, S. Grossman, C. Kozyrakis and E. Bugnion. \href{https://www.usenix.org/conference/osdi14/technical-sessions/presentation/belay}{IX: A Protected Dataplane Operating System for High Throughput and Low Latency}. USENIX Symposium on Operating Systems Design and Implementation, 2014.
+\bibitem{jain} R. Jain. The Art of Computer Systems Performance Analysis. Wiley, 1991. Paired observations and confidence intervals.
+\bibitem{tails} J. Li, N. K. Sharma, D. R. K. Ports and S. D. Gribble. \href{https://doi.org/10.1145/2670979.2670988}{Tales of the Tail: Hardware, OS, and Application-level Sources of Tail Latency}. ACM Symposium on Cloud Computing, 2014.
+\bibitem{amdahl} G. M. Amdahl. \href{https://doi.org/10.1145/1465482.1465560}{Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities}. AFIPS Spring Joint Computer Conference, 1967.
+\bibitem{nonparam} M. Hollander, D. A. Wolfe and E. Chicken. Nonparametric Statistical Methods, third edition. Wiley, 2014. Sign test and distribution-free intervals for the median.
+\bibitem{pmtu} J. Mogul and S. Deering. \href{https://www.rfc-editor.org/rfc/rfc1191}{Path MTU Discovery}. RFC 1191, 1990.
+\bibitem{blackhole} K. Lahey. \href{https://www.rfc-editor.org/rfc/rfc2923}{TCP Problems with Path MTU Discovery}. RFC 2923, 2000. Section 2.1 describes the black hole.
+\bibitem{scaling} Linux kernel documentation. \href{https://docs.kernel.org/networking/scaling.html}{Scaling in the Linux Networking Stack}. Receive-side scaling and packet steering.
+\bibitem{sslerror} OpenSSL. \href{https://docs.openssl.org/3.5/man3/SSL_get_error/}{SSL\_get\_error}. Manual page, version 3.5. The error queue must be empty before the I/O operation.
 \end{thebibliography}}
 \pdfbookmark[1]{Availability and disclosures}{disclosures}
 \input{source-index}

@@ -9,6 +9,18 @@ void run(bool server, const sockaddr_in& local, const sockaddr_in& remote, int p
   require(bind(sock.fd(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0 &&
               connect(sock.fd(), reinterpret_cast<const sockaddr*>(&remote), sizeof(remote)) == 0, "endpoint");
   Supervisor supervisor{};
+  if (const auto* df = std::getenv("FW_OUTER_DF")) supervisor.outer_df = std::strcmp(df, "off") != 0;
+  // Lab comparison only: FW_AGGREGATE=4 lets waiting packets share a record. The gateway must have it too.
+  if (const auto* share = std::getenv("FW_AGGREGATE")) {
+    const int wanted = std::atoi(share);
+    supervisor.aggregate = wanted >= 2 && wanted <= int(aggregate_limit) ? unsigned(wanted) : 0;
+  }
+  // Lab comparison only: FW_SOCKET_BATCH=4 turns socket batching on.
+  if (const auto* batch = std::getenv("FW_SOCKET_BATCH")) supervisor.socket_batch = unsigned(std::atoi(batch));
+  if (const auto* segment = std::getenv("FW_SOCKET_GSO")) supervisor.socket_segment = !std::strcmp(segment, "yes");
+  // Lab comparison only: FW_SEND_PRESSURE=fail restores the old rule.
+  if (const auto* pressure = std::getenv("FW_SEND_PRESSURE"))
+    supervisor.send_pressure = std::strcmp(pressure, "fail") != 0;
   std::string ticket;
   if (ticketed) {
     // One bounded line over the supervisor socket before normal P/G/R controls.

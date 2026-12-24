@@ -1,0 +1,123 @@
+\pdfbookmark[1]{Receive drain}{drain}
+\section*{Reading several records per wakeup on the deployed path}
+\lead{The client and the managed gateway now take up to four waiting records each time the operating system wakes them, instead of one. With the kernel driver this raised upload throughput through a 32-slot gateway by 48\% to 89\%, at 26\% to 46\% less processor time per byte.}
+
+The preceding sections study the supervised benchmark worker. This section concerns the two loops that customers use, the client loop embedded in the mobile and desktop applications and the shared dispatcher of the managed gateway. Neither loop packs several packets into one record, and neither changed its wire format here. What changed is how often each loop asks the operating system a question.
+
+\subsection*{What a wakeup costs}
+A program cannot read the network card itself. It asks the kernel through a \emph{system call}, which is far more expensive than an ordinary function call because the processor must change protection level and, as Soares and Stumm measured, loses cached state on the way~\cite{flexsc}. Langley et al.\ report that sending and receiving UDP packets was one of the three main processor costs of a user-space transport at scale~\cite{quic}. For a small packet these crossings cost as much as the cryptography.
+
+The receive loop used three system calls for each packet. The call \code{poll} sleeps until a source has data, a second call fetches one record, and a third hands the decrypted packet to the network adapter. The first call does no work on the packet. If ten records are already queued, the loop asks ten times whether anything is ready. On the gateway one \code{poll} watches four descriptors for every device slot and one more, up to 129, and the kernel inspects all of them on every call. The sending side already took up to four packets per wakeup, so the two directions were unequal.
+
+\subsection*{The rule}
+Let $b$ be the current budget, the number of records one wakeup may take, and $B$ its ceiling, four by default. After a wakeup in which $r$ records were taken, the next budget is
+{\small\[
+ b'=\begin{cases}
+ \min(B,2b)&\text{$r=b$ and the next wait took under $\tau$,}\\
+ \max(1,\min(r,b))&\text{a read was empty,}\\
+ b&\text{otherwise,}
+ \end{cases}
+\]}%
+with $\tau=50\,\mu$s and $b=1$ initially. A wait that returns at once shows that data was already queued, whereas a wait that slept shows nothing about a backlog, so only the first may raise the budget. A read that finds nothing was a wasted call, and the budget falls to the depth actually found. For example, with 21 records queued and $B=8$, five wakeups take 1, 2, 4, 8 and 6 records and make one empty read, in place of 21 wakeups.
+
+The loop never waits for another record, so a lone packet takes the same three calls as before and interactive traffic keeps its latency. One turn takes at most eight records and 500\,$\mu$s. Before each further record the worker checks again that the lease has not expired, records keep their arrival order, and a record that fails authentication or policy is discarded without affecting its neighbours. When both directions have work, the worker sends as many adapter packets as it has just received, at least one and at most four, which keeps the directions balanced.
+
+\subsection*{Relation to earlier work}
+The idea is old and the contribution is its bounded application to this path. Mogul and Ramakrishnan showed that a kernel which takes one interrupt per packet can spend all its time on notifications under load and deliver nothing, and proposed switching to polling with a quota while load lasts~\cite{livelock}. Linux adopted that design as NAPI, with interrupts when idle and a per-turn budget when busy~\cite{napi}. Rizzo's netmap amortises a system call over a batch of packets~\cite{netmap}. The closest precedent is the IX dataplane, whose batching is adaptive, applies only when work is already queued, has a fixed upper bound and never delays a packet to fill a batch~\cite{ix}. The FortisWire rule has the same four properties, expressed with one counter per socket and no new kernel interface. WireGuard avoids the question by running entirely inside the kernel~\cite{wgkernel}.
+
+\subsection*{Measurements}
+Two studies used ten randomised blocks, each running every configuration once, and compared each run with the one-record loop of the same block. Pairing within a block cancels drift of the machine between blocks~\cite{jain}. Intervals are distribution-free intervals for the median, formed from the second smallest and second largest of ten paired changes, which cover the true median with probability 0.979.
+
+The first study ran the client loop and an exit loop in user space over UDP loopback with AEGIS-128L records, 840 runs with none failed. The second booted an ARM64 guest whose kernel contains the gateway driver, bound a gateway association to a real session descriptor and varied the gateway budget alone, 860 runs with none failed. In the second study idle listener sockets filled the poll set to the stated number of slots, and local datagram sockets replaced both network adapters.
+
+\begin{table*}[tp]\phantomsection\label{drain}\captext{Table 11.}{Change against one record per wakeup at a budget of four. Each cell is the range, over the packet sizes tested, of the median paired change. Upload means the gateway receives. CPU is worker thread time per delivered byte.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule
+\textbf{Study and direction}&\textbf{Sizes, bytes}&\textbf{Throughput}&\textbf{CPU per byte}\\\midrule
+User-space loops, one direction&64 to 1,420, seven sizes&$+34\%$ to $+40\%$&$-26\%$ to $-29\%$\\
+User-space loops, both directions&64 to 1,420, seven sizes&$+31\%$ to $+38\%$&$-23\%$ to $-27\%$\\
+Kernel gateway, upload, 32 slots&64, 512 and 1,420&$+48\%$ to $+89\%$&$-26\%$ to $-46\%$\\
+Kernel gateway, upload, 1 slot&64, 512 and 1,420&$+21\%$ to $+31\%$&$-10\%$ to $-25\%$\\
+Kernel gateway, download&64, 512 and 1,420&$-3\%$ to $+3\%$&no consistent change\\
+\bottomrule\end{tabular*}}\end{table*}
+
+For uploads through 32 slots every throughput interval lies above $+36\%$ and every processor interval below $-18\%$. With 1,420-byte packets the gateway thread spent 3.21\,$\mu$s per delivered packet and made 1.03 \code{poll} calls per packet with one record per wakeup, against 2.71\,$\mu$s and 0.25 calls at a budget of four. With one slot the one-record gateway needed about 2.3\,$\mu$s, so roughly a third of the cost at 32 slots was the wait over the slot table. Downloads did not change because a gateway that is sending receives only control messages. Results for simultaneous traffic through the kernel path varied between runs by more than the effect and are not reported as a gain.
+
+A budget of eight was faster for uploads but raised loss in simultaneous user-space traffic from under 1\% to between 2\% and 4\%. The cause was not found, so the default is four. With 3,000 packets spaced 500\,$\mu$s apart, a budget of eight cost two to five empty reads per run and no visible processor time.
+
+\subsection*{A cost model}
+The effect can be predicted from two numbers. Let $p$ be the average number of waits per delivered packet, so that $p=1$ for the old loop and $p\ge 1/B$ with the drain. Let $w$ be the processor time of one wait and $a$ the time of everything else done for a packet, namely the read, the authentication and the delivery. The time a receiving worker spends per packet is then
+\[
+ T(p)=a+wp .
+\]
+When the receiver is the slowest stage it is always busy, so it delivers $1/T(p)$ packets per second. The throughput gain over the old loop and the fraction of processor time saved per byte are
+\[
+ g(p)=\frac{a+w}{a+wp},\qquad s(p)=\frac{w(1-p)}{a+w}.
+\]
+Write $f=w/(a+w)$ for the share of the old loop spent waiting. Then $g(p)=1/(1-f(1-p))$, which is Amdahl's law~\cite{amdahl} with the wait as the part that is sped up by the factor $1/p$. No budget can gain more than
+\[
+ g_{\max}=\lim_{p\to0}g(p)=1+\frac{w}{a}=\frac{1}{1-f}.
+\]
+A full backlog gives $p=1/k$ at budget $k$, so budgets of two, four and eight remove 50\%, 75\% and 87.5\% of the wait. Going from four to eight can therefore add at most one eighth of $w$, which is why the larger budget buys little.
+
+\subsection*{Fitting the model}
+The counters record the waits and the thread time of every run, so $a$ and $w$ can be estimated by a least-squares line through the points $(p,T)$ of the 40 runs at each packet size. Table 13 gives the result. In the user-space study the line explains 94\% to 98\% of the variation in $T$. With the kernel driver the fit is looser because the guest is noisier, and with one slot the wait is so cheap that its slope is close to the noise. The wait costs 0.27 to 0.61\,$\mu$s over five descriptors and 1.54 to 1.93\,$\mu$s over 129, a difference of about 10\,ns for each descriptor the kernel has to inspect.
+
+\begin{table*}[tp]\phantomsection\label{model}\captext{Table 13.}{Least-squares estimates of $T=a+wp$ from 40 runs per packet size, shown as the range over sizes. Descriptors are the sources one wait watches. The ceiling is $1+w/a$.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+\textbf{Receiver}&\textbf{Descriptors}&$w$, $\mu$s&$a$, $\mu$s&$R^2$&\textbf{Wait share $f$}&\textbf{Ceiling}\\\midrule
+User-space loop, seven sizes, both directions&3&0.80 to 0.92&1.32 to 1.59&0.94 to 0.98&34\% to 39\%&1.53 to 1.65\\
+Kernel gateway, 1 slot, upload&5&0.27 to 0.61&1.18 to 2.10&0.11 to 0.46&11\% to 34\%&1.13 to 1.52\\
+Kernel gateway, 32 slots, upload&129&1.54 to 1.93&1.32 to 2.16&0.50 to 0.72&42\% to 59\%&1.71 to 2.46\\
+\bottomrule\end{tabular*}}\end{table*}
+
+\begin{table*}[tp]\phantomsection\label{predict}\captext{Table 14.}{Budget four against one. The predicted gain is $g(p)$ with the fitted $a$ and $w$ and the measured waits per packet, which were 0.25 or 0.26. The measured gain is the geometric mean of ten paired ratios with a 95\% $t$ interval on the logarithms. CPU is the thread time of both workers in seconds per delivered GiB.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+\textbf{Receiver, size in bytes}&\textbf{Predicted}&\textbf{Measured gain}&\textbf{Mbit/s before}&\textbf{after}&\textbf{CPU before}&\textbf{after}\\\midrule
+User-space, download, 64&1.41&1.39 (1.36 to 1.41)&237&332&73.84&52.78\\
+User-space, download, 1,420&1.38&1.37 (1.33 to 1.40)&4,683&6,382&3.73&2.74\\
+User-space, upload, 64&1.39&1.35 (1.32 to 1.39)&243&330&72.04&53.20\\
+User-space, upload, 1,420&1.35&1.37 (1.34 to 1.41)&4,684&6,472&3.72&2.69\\
+Kernel, 32 slots, upload, 64&1.80&1.86 (1.73 to 2.00)&145&272&107.55&52.99\\
+Kernel, 32 slots, upload, 512&1.62&1.60 (1.52 to 1.68)&1,120&1,778&13.20&8.62\\
+Kernel, 32 slots, upload, 1,420&1.47&1.48 (1.37 to 1.59)&2,856&4,081&5.30&4.06\\
+Kernel, 1 slot, upload, 64&1.34&1.32 (1.24 to 1.41)&256&344&65.69&43.41\\
+Kernel, 1 slot, upload, 512&1.19&1.23 (1.15 to 1.33)&1,764&2,206&7.97&7.51\\
+Kernel, 1 slot, upload, 1,420&1.11&1.19 (1.11 to 1.28)&3,961&4,749&3.82&3.27\\
+\bottomrule\end{tabular*}}\end{table*}
+
+Table 14 compares the prediction with the experiment. In all ten rows the predicted gain lies within the interval of the measured gain, twice at its edge. The model also explains the pattern across rows. Small packets gain more because $a$ is smaller while $w$ does not depend on packet size, and a full slot table gains more because $w$ is larger.
+
+Two further identities hold in the data. First, a saturated receiver should deliver $1/T$ packets per second. At 1,420 bytes the old user-space client has $T=2.47\,\mu$s, which predicts 404,000 packets per second against 412,000 measured, and at a budget of four $T=1.81\,\mu$s predicts 553,000 against 562,000. Second, if the sender offers $S$ packets per second, the loss is $1-1/(ST)$. The sender offered between 629,000 and 638,000 packets per second at every budget, which gives 36\% for the old loop against 34.7\% measured. The drain did not change the sender. It raised the capacity of the receiver, and loss fell because the two rates moved closer.
+
+\subsection*{Is the difference real}
+Each configuration ran once in each of ten blocks, so every comparison has ten paired ratios. If the drain had no effect, each ratio would be above one with probability one half, and all ten would be above one with probability $2\cdot2^{-10}\approx0.002$ in a two-sided sign test~\cite{nonparam}. At a budget of four that happened in all 14 one-direction cases of the user-space study, 140 paired runs out of 140, and in all six upload cases with the kernel driver, 60 out of 60. Even after multiplying by the 20 cases examined, the probability stays below 0.05. For downloads through the gateway the budget of four was faster in three to seven blocks out of ten, with $p\ge0.34$, so those data give no evidence of any effect, as the model predicts when $p$ does not change.
+
+\subsection*{What this means in practice}
+For the same upload, a 32-slot gateway that needed 5.30 processor-seconds for each GiB of 1,420-byte packets needs 4.06, and for 64-byte packets 53 instead of 108. Moving one TiB of full-size packets therefore costs about 69 minutes of processor time in this bench instead of 90. In the same time the gateway thread accepts 4.1 instead of 2.9\,Gbit/s from one fast client.
+
+The gain appears only where the receiver limits the rate. When something else is slower, such as the link, the sender or the application, throughput does not change, and the saving shows as idle time instead. The user-space client was busy 94\% of the time with the old loop in a download limited by the gateway and 72\% with the drain. An idle or lightly used connection sees no difference at all, because the budget stays at one and the loop is the old one.
+
+\subsection*{When a faster receiver slows the sender}
+Turning the client's drain on made downloads through the kernel gateway 18\% slower in the guest. The explanation is a property of the bench, and it is a useful warning for any loopback measurement.
+
+The gateway was the slowest stage and ran at full load. The one-record client happened to need almost the same time per packet, 2.1 against 2.3\,$\mu$s, so it was busy 94\% of the time and slept on about 2\% of packets. The drain made the client cheaper. It then emptied its socket, slept on about 12\% of packets and had to be woken six times as often. On loopback the receive path executes inside the sender's own system call, so the gateway thread performed each wake of a thread on another, halted processor. Dividing the added gateway time by the added sleeps gives about 5\,$\mu$s per wake. Li et al.\ identify waking cores from idle states as a hardware source of delay in their study of tail latency~\cite{tails}. In the terms of the model the sender's time per packet becomes $T_g'=T_g+c\,\Delta q$, where $\Delta q=0.099$ is the increase in sleeps per packet and $c\approx5\,\mu$s the cost of a wake, so throughput changes by the factor $T_g/T_g'=2.29/(2.29+0.50)=0.82$. The measured factor was 0.82. Across 40 unpinned runs the gateway's time per packet followed the client's sleeps per packet with correlation 0.97 and a slope of 6.7\,$\mu$s per sleep.
+
+\begin{table}[tp]\phantomsection\label{idle}\captext{Table 12.}{Download at 1,420 bytes with every thread pinned to its own processor, client budget four against one, ten paired blocks per boot. With polling idle a wake is nearly free.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+\textbf{Idle processors}&\textbf{Throughput}&\textbf{Sleeps per packet}\\\midrule
+Halt, the default&$-19.5\%$ ($-22$ to $-16$)&0.120\\
+Poll, boot option \code{nohlt}&$+2.5\%$ ($-0.2$ to $+7.8$)&0.075\\
+\bottomrule\end{tabular*}}\end{table}
+
+Table 12 tests the explanation. Booting the same kernel so that idle processors keep polling removed the slowdown while the client still slept and still made empty reads. The cost is therefore the wake of a halted processor and not the additional reads. The figure of 5\,$\mu$s is a quotient and was not observed with a profiler, and a wake under a hypervisor costs more than on hardware.
+
+On a real path the gateway's send ends at its network card and the device is woken by its own receive interrupt, so the gateway cannot be charged for it. The bench therefore cannot judge the client drain for downloads. The user-space study, in which the client was the slowest stage, supports enabling it.
+
+\subsection*{Two corrections found on the way}
+A data record refused by a full socket had been reported as sent. The record layer now returns one of three outcomes, delivered, dropped or failed, and only delivered records enter the traffic totals. A dropped record has still consumed its sequence number, which is never reused. Separately, a client decided when to request new keys by counting received records. Loss made that count too low, and above 6.25\% loss the gateway could exhaust its $2^{20}$-record budget before the client asked. The client now also uses the highest sequence number it has authenticated, which loss cannot hide.
+
+\note{The drain is enabled by default with a budget of four on the client and the gateway, and \code{FW_RECEIVE_BURST=1} restores one record per wakeup. All evidence comes from one ARM64 laptop with both endpoints on one machine. Physical phones, energy, x86-64 gateways, real links, mixed sizes, TCP and latency percentiles were not measured. The \href{https://github.com/FortisNet/fortiswire/tree/main/docs/benchmarks/gateway-drain}{raw rows and scripts} are in the repository.}

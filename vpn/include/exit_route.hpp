@@ -16,14 +16,98 @@ inline bool public_v4(Bytes ip) {
          !(a == 203 && b == 0 && c == 113);
 }
 
-inline bool exit_route(Route& route, Bytes packet, bool to_internet) {
+// Complete the route from the packet's public address. No packet check yet.
+inline bool exit_target(Route& route, Bytes packet, bool to_internet) {
   if (packet.size() < 28 || packet.size() > inner_mtu) return false;
   auto remote = packet.subspan(to_internet ? 16 : 12, 4);
   if (!public_v4(remote)) return false;
   auto& field = to_internet ? route.destination : route.source;
   std::copy(remote.begin(), remote.end(), field.begin());
-  return route.permits(packet);
+  return true;
 }
+inline bool exit_route(Route& route, Bytes packet, bool to_internet) {
+  return exit_target(route, packet, to_internet) && route.permits(packet);
+}
+// Experiment A. One pass: classify the remote address, complete the route and
+// validate the packet, returning proof for the encoder or the deliverer.
+inline Checked exit_checked(Route route, Bytes packet, bool to_internet) {
+  return exit_target(route, packet, to_internet) ? check(route, packet) : Checked();
+}
+// Experiment, plan phase 8. Off unless both ends are told to use it.
+// Exit mode carries one packet per record. With aggregation a record may
+// carry up to four IPv4 packets in the container layout the specification
+// already defines: record header, then a two-byte length before each packet.
+// A record with one packet is byte for byte what exit mode sends today. A
+// peer without the switch refuses a record with more than one, so this must
+// never be turned on against such a peer.
+inline constexpr size_t aggregate_limit = 4;
+
+// The members of an exit record that carries more than one packet. Every
+// member passes the same check as a packet that travels alone, before any
+// is returned. Returns the count, or zero when anything is wrong.
+inline size_t exit_members(Bytes record, const Route& base, bool to_internet,
+                           std::array<Bytes, aggregate_limit>& members) {
+  if (record.size() < 4 || record.size() > max_plain || record[0] != 1 || record[1] < 2 ||
+      record[1] > aggregate_limit || read16(record, 2)) return 0;
+  auto body = record.subspan(4);
+  size_t count = 0;
+  for (; count < record[1]; ++count) {
+    if (body.size() < 2) return 0;
+    const size_t length = read16(body, 0);
+    body = body.subspan(2);
+    if (length > body.size()) return 0;
+    auto route = base;
+    if (!exit_route(route, body.first(length), to_internet)) return 0;
+    members[count] = body.first(length);
+    body = body.subspan(length);
+  }
+  return body.empty() ? count : 0;
+}
+
+// Builds one exit record from packets that are already waiting. It never
+// waits for more. `frame` needs room for a full record and, after it, one
+// more packet of any size, because a packet is read before it is known to
+// fit. Only packets that passed exit_route may be added.
+class Aggregate {
+  std::span<Byte> frame_;
+  size_t used_ = 4, count_ = 0;
+
+ public:
+  static constexpr size_t room_needed = max_plain + 2 + max_packet;
+  explicit Aggregate(std::span<Byte> frame) : frame_(frame) {}
+  size_t count() const { return count_; }
+  // Inner packet bytes held, without headers.
+  size_t payload() const { return used_ - 4 - 2 * count_; }
+  // Where the next packet is to be read.
+  std::span<Byte> next() const { return frame_.subspan(used_ + 2); }
+  bool fits(size_t length) const { return count_ < aggregate_limit && used_ + 2 + length <= max_plain; }
+  // False once no further packet of the smallest size could be added.
+  bool open() const { return fits(28); }
+  // The packet of this length at next() joins the record.
+  void add(size_t length) {
+    write16(frame_, used_, uint16_t(length));
+    used_ += 2 + length;
+    ++count_;
+  }
+  // The packet at next() did not fit. After the record so far has been
+  // taken, move it to the front as the first packet of a new record.
+  void carry(size_t length) {
+    std::memmove(frame_.data() + 6, frame_.data() + used_ + 2, length);
+    used_ = 4;
+    count_ = 0;
+    add(length);
+  }
+  // The finished record. Valid until the next add. Empty when nothing is held.
+  Bytes finish() {
+    if (!count_) return {};
+    frame_[0] = 1;
+    frame_[1] = Byte(count_);
+    write16(frame_, 2, 0);
+    return frame_.first(used_);
+  }
+  void clear() { used_ = 4; count_ = 0; }
+};
+
 // Docker Desktop can deliver TCP segments carrying a virtual NIC checksum
 // placeholder across its uplink. Only finish checksums on the local test
 // gateway, after route validation and before sealing a single TUN packet.

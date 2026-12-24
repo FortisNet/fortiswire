@@ -1,0 +1,80 @@
+#!/bin/sh
+# Disposable guest. RAM disk and serial console only: no network device, disks or shares.
+# Three network namespaces joined by virtual ethernet pairs stand in for a
+# client, the gateway and an internet host. 1.1.1.1 exists only inside the guest.
+export PATH=/bin FORTIS_DISPOSABLE_LAB=yes FW_LAB_NO_UDP_CHECKSUM=yes
+/bin/busybox --install -s /bin 2>/dev/null
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /var/run
+mount -t tmpfs tmpfs /tmp
+date -s "@$(cat /boot-time)" >/dev/null
+sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 \
+  net.core.rmem_max=8388608 net.core.wmem_max=8388608 >/dev/null
+ip link set lo up
+ip netns add cl
+ip netns add be
+ip link add vf0 type veth peer name vf1
+ip link set vf1 netns cl
+ip link add vb0 type veth peer name vb1
+ip link set vb1 netns be
+ip addr add 10.9.1.2/24 dev vf0 && ip link set vf0 up
+ip addr add 10.9.2.2/24 dev vb0 && ip link set vb0 up
+ip -n cl link set lo up && ip -n cl addr add 10.9.1.1/24 dev vf1 && ip -n cl link set vf1 up
+ip -n be link set lo up && ip -n be addr add 10.9.2.1/24 dev vb1 && ip -n be link set vb1 up
+ip -n be addr add 1.1.1.1/32 dev lo
+ip -n be route add default via 10.9.2.2
+ip route add 1.1.1.1/32 via 10.9.2.1
+dmesg | grep -i "fortiswire:"
+echo "QLAB kernel=$(uname -r) cpus=$(nproc)"
+
+# run LABEL QDISC SECONDS BULK(yes|no)
+run() {
+  label=$1; qdisc=$2; secs=$3; bulk=$4
+  ( cd /work/gw && FW_SHARED_GATEWAY=yes exec ./fortiswired --exit 10.9.1.2 41202 10.9.1.1 2>/tmp/daemon.log ) &
+  gw=$!
+  ( cd /work/cl && exec ip netns exec cl /work/lab_client ./fortis-link 10.9.1.1 41207 10.9.1.2 41202 >/tmp/client.log 2>&1 ) &
+  cl=$!
+  i=0
+  while ! grep -q LAB-CLIENT-READY /tmp/client.log 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+  if ! grep -q LAB-CLIENT-READY /tmp/client.log 2>/dev/null; then
+    echo "QFAIL,$label,$qdisc,no tunnel: $(tail -n 2 /tmp/client.log | tr '\n' ' ') $(tail -n 2 /tmp/daemon.log | tr '\n' ' ')"
+  else
+    [ "$qdisc" = default ] || tc qdisc replace dev fwpoint0 root $qdisc
+    active=$(tc qdisc show dev fwpoint0 | head -n 1 | awk '{print $2}')
+    ip netns exec be /work/lab_load echo 1.1.1.1 18444 $((secs+2)) >/tmp/echo.out &
+    e=$!
+    if [ "$bulk" = yes ]; then
+      ip netns exec be /work/lab_load serve 1.1.1.1 18443 1392 "$secs" >/tmp/serve.out &
+      s=$!
+      ip netns exec cl /work/lab_load pull 1.1.1.1 18443 $((secs+1)) >/tmp/pull.out &
+      p=$!
+      sleep 0.3
+    else
+      echo "serve,0,0" >/tmp/serve.out; echo "pull,0,0,0" >/tmp/pull.out; s=; p=
+    fi
+    probe=$(ip netns exec cl /work/lab_load probe 1.1.1.1 18444 5 $((secs*130)))
+    # While the tunnel is still up: packets the queue discipline dropped, its
+    # largest backlog is not kept by the kernel so only drops are read, and
+    # packets the TUN driver itself dropped because its own ring was full.
+    qdrop=$(tc -s qdisc show dev fwpoint0 2>/dev/null | awk '/dropped/ {gsub(",","",$7); print $7; exit}')
+    ddrop=$(cat /sys/class/net/fwpoint0/statistics/tx_dropped 2>/dev/null)
+    dsent=$(cat /sys/class/net/fwpoint0/statistics/tx_packets 2>/dev/null)
+    [ -z "$s" ] || wait $s $p
+    echo "QROW,$label,$qdisc,$active,$bulk,$probe,$(cat /tmp/pull.out),$(cat /tmp/serve.out),${qdrop:-gone},${ddrop:-gone},${dsent:-gone}"
+    kill $e 2>/dev/null
+  fi
+  kill $cl $gw 2>/dev/null
+  for n in fortis-link fortiswired lab_client lab_load; do killall $n 2>/dev/null; done
+  wait 2>/dev/null
+  i=0; while [ -e /sys/class/net/fwpoint0 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  rm -f /tmp/client.log
+  sleep 0.3
+}
+echo QLAB-BEGIN
+. /work/matrix.sh
+echo QLAB-END
+dmesg | grep -E "BUG:|Oops|WARNING:|Kernel panic" || echo QLAB-KERNEL-CLEAN
+poweroff -f

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Disposable guest. RAM disk and serial console only: no network, disks or shares.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+date -s "@$(cat /boot-time)" >/dev/null
+ip link set lo up
+sysctl -w net.core.rmem_max=8388608 net.core.wmem_max=8388608 >/dev/null
+cd /work
+dmesg | grep -i fortiswire
+ls -l /dev/fortiswire-gateway
+echo "GW-CPUS $(nproc) $(uname -r) $(uname -m)"
+echo GW-BEGIN
+sh /work/matrix.sh
+echo GW-END
+dmesg | grep -E "BUG:|Oops|WARNING:|Kernel panic" || echo GW-KERNEL-CLEAN
+poweroff -f

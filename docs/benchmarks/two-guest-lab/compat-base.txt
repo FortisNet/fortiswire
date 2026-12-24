@@ -1,0 +1,14 @@
+fortiswire: AEGIS-128L KAT passed
+fortiswire: AEGIS-128L KAT passed
+GWBATCH-OLD-DRIVER probe refused with ENOTTY, scalar calls work
+UP,compat-scalar,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 9 0,25 83 46,7336|c1,flood,20000,0,1.000,28400000;c2,flood,19999,0,1.000,28398580;|sink,20000,27840000,0.999831;sink,19999,27838608,0.999817;
+INFO,compat-scalar,batch_sessions=0,
+UP,compat-batch,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 89 47,26 157 91,7336|c1,flood,20000,0,1.000,28400000;c2,flood,19998,0,1.000,28397160;|sink,20000,27840000,0.999753;sink,19998,27837216,0.999793;
+INFO,compat-batch,batch_sessions=0,
+DOWN,compat-scalar,4,2,1420,1,0,clients_ready=2 ,kern=4,0 163 93,101 490 193,7333|c1,pull,164541,229041072,1.002373;c2,pull,197479,274890768,1.002166;|serve,1368768,0;serve,1440064,0;
+INFO,compat-scalar,batch_sessions=0,
+DOWN,compat-batch,4,2,1420,1,0,clients_ready=2 ,kern=4,0 497 194,100 820 286,7333|c1,pull,193986,270028512,0.998085;c2,pull,193979,270018768,0.998083;|serve,1471872,0;serve,1449664,0;
+INFO,compat-batch,batch_sessions=0,
+TCP,compat-batch,4,2,tcp,2,0,clients_ready=2 ,kern=4,0 825 286,200 1084 386,7332|c1,tsend,202899456,2.002;c2,tsend,202833920,2.002;|tsink,202899456,2.010366;tsink,202833920,2.009881;
+INFO,compat-batch,batch_sessions=0,
+LAB-KERNEL-CLEAN

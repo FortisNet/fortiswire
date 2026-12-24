@@ -1,0 +1,10 @@
+GWBATCH-DONE
+UP,default,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 56 12,21 155 78,7332|c1,flood,19999,0,1.000,28398580;c2,flood,19999,0,1.000,28398580;|sink,19999,27838608,0.999768;sink,19999,27838608,0.999814;
+INFO,default,batch_sessions=2,offer_ms=206.1 ready_ms=208.3;offer_ms=206.1 ready_ms=208.1; 
+UP,batch-off,4,2,1420,1,20000,clients_ready=2 ,kern=2,1 161 79,27 261 138,7336|c1,flood,20000,0,1.000,28400000;c2,flood,19999,0,1.000,28398580;|sink,20000,27840000,0.999657;sink,19999,27838608,0.999795;
+INFO,batch-off,batch_sessions=0,offer_ms=209.5 ready_ms=211.6;offer_ms=209.3 ready_ms=211.6; 
+DOWN,default,4,2,1420,1,0,clients_ready=2 ,kern=4,0 267 140,101 568 233,7337|c1,pull,183739,255764688,1.002851;c2,pull,183739,255764688,1.002578;|serve,1340544,0;serve,1287104,0;
+INFO,default,batch_sessions=2,offer_ms=210.4 ready_ms=214.0;offer_ms=210.3 ready_ms=213.9; 
+TCP,default,4,2,tcp,2,0,clients_ready=2 ,kern=4,0 575 235,200 985 462,7332|c1,tsend,396492800,2.001;c2,tsend,425132032,2.001;|tsink,396492800,2.010900;tsink,425132032,2.007161;
+INFO,default,batch_sessions=2,offer_ms=210.1 ready_ms=213.2;offer_ms=209.8 ready_ms=213.1; 
+LAB-KERNEL-CLEAN

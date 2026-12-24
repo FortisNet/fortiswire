@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 inputs = """FortisWire.tex fortispreprint.cls fortisnet.pdf fortisshield.pdf measurements.tex
 proofs.tex performance.tex architecture.tex experiments.tex wireguard-studies.tex
-crossover.tex algorithm-sources.tex source-index.tex matrix/factors.tex matrix/tables.tex""".split()
+crossover.tex receive-drain.tex later-changes.tex algorithm-sources.tex source-index.tex matrix/factors.tex matrix/tables.tex""".split()
 source = (root / 'FortisWire.tex').read_text()
 title = re.search(r'\\title\{([^}]+)\}', source)[1]
 author = re.search(r'\\author\{([^\\}]+)', source)[1]

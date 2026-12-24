@@ -1,0 +1,32 @@
+NET: Registered PF_INET6 protocol family
+NET: Registered PF_PACKET protocol family
+LAB-BEGIN
+UP,agg.up64x1-block0,4,1,64,1,0,clients_ready=1 ,kern=1,0 10 0,99 261 128,9405|c1,flood,2565568,0,1.000,164196352;|sink,890466,32056776,1.000391;
+INFO,agg.up64x1-block0,batch_sessions=1,offer_ms=205.7 ready_ms=207.1; 
+NET,agg.up64x1-block0,21 2649 21 2682 ,298629 98837915 34 3658 
+UP,off.up64x1-block0,4,1,64,1,0,clients_ready=1 ,kern=1,0 268 128,100 381 209,9404|c1,flood,2881984,0,1.000,184446976;|sink,114016,4104576,0.999994;
+INFO,off.up64x1-block0,batch_sessions=1,offer_ms=208.3 ready_ms=209.9; 
+NET,off.up64x1-block0,298652 98840788 57 6482 ,1070287 201467641 67 7208 
+DOWN,agg.down64x1-block0,4,1,64,1,0,clients_ready=1 ,kern=2,0 390 209,100 622 274,9404|c1,pull,919703,33109308,1.000342;|serve,1522432,0;
+INFO,agg.down64x1-block0,batch_sessions=1,offer_ms=209.7 ready_ms=214.8; 
+NET,agg.down64x1-block0,1070310 201470515 89 9987 ,1070320 201471267 230288 76203197 
+DOWN,off.down64x1-block0,4,1,64,1,0,clients_ready=1 ,kern=2,0 628 274,100 869 351,9404|c1,pull,642712,23137632,1.000367;|serve,1591104,0;
+INFO,off.down64x1-block0,batch_sessions=1,offer_ms=208.7 ready_ms=211.1; 
+NET,off.down64x1-block0,1070343 201474141 230310 76205951 ,1070352 201474823 895493 164674806 
+TCP,agg.tcpx1-block0,4,1,tcp,2,0,clients_ready=1 ,kern=2,0 876 352,193 1287 582,9403|c1,tsend,768475136,2.002;|tsink,768475136,2.005056;
+INFO,agg.tcpx1-block0,batch_sessions=1,offer_ms=207.8 ready_ms=211.4; 
+NET,agg.tcpx1-block0,1070375 201477698 895515 164677585 ,1636595 1044557913 968622 176803038 
+TCP,off.tcpx1-block0,4,1,tcp,2,0,clients_ready=1 ,kern=2,0 1295 583,199 1722 824,9409|c1,tsend,803995648,2.001;|tsink,803995648,2.004549;
+INFO,off.tcpx1-block0,batch_sessions=1,offer_ms=207.3 ready_ms=210.3; 
+NET,off.tcpx1-block0,1636618 1044560787 968644 176805792 ,2229084 1926720348 1109882 193988233 
+UP,agg.upmixx1-block0,4,1,mix,2,0,clients_ready=1 ,kern=1,0 1728 824,200 2222 1083,9403|c1,flood,5230464,0,2.000,1818457984;|sink,1393962,449149028,2.000519;
+INFO,agg.upmixx1-block0,batch_sessions=1,offer_ms=209.5 ready_ms=211.3; 
+NET,agg.upmixx1-block0,2229107 1926723223 1109905 193991082 ,3127778 2710056681 1109916 193991880 
+UP,agg.paced64x1-block0,4,1,64,2,20000,clients_ready=1 ,kern=2,0 2231 1084,20 2295 1126,9403|p,probe,200,200,0.125,0.142,0.302,0.466;c1,flood,39999,0,2.000,2559936;|sink,39999,1439964,1.999715;
+INFO,agg.paced64x1-block0,batch_sessions=1,offer_ms=209.3 ready_ms=212.1; 
+NET,agg.paced64x1-block0,3127801 2710059554 1109938 193994660 ,3142978 2713735245 1110149 194027673 
+UP,mixed.up64x1-block0,4,1,64,1,0,clients_ready=1 ,kern=1,1 2303 1126,40 2433 1218,9405|c1,flood,2736320,0,1.000,175124480;|sink,1,36,0.000000;
+INFO,mixed.up64x1-block0,batch_sessions=1,offer_ms=210.7 ready_ms=214.5; 
+NET,mixed.up64x1-block0,3143001 2713738120 1110171 194030452 ,3508142 2834596590 1110182 194031220 
+LAB-END
+LAB-KERNEL-CLEAN

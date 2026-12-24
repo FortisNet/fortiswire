@@ -64,6 +64,50 @@ inline Bytes encode_single_in_place(std::span<Byte> record, const Route& route) 
   return record;
 }
 
+// Experiment A. Proof that these exact bytes passed Route::permits for this
+// route. Only the validators below can create one. It borrows the packet, so
+// it must be used before the buffer is written, remapped or reused, and it
+// carries no authority beyond the single check it records.
+class Checked;
+inline Checked check(const Route& route, Bytes packet);
+class Checked {
+  Bytes packet_;
+  Route route_{};
+  Checked(Bytes packet, const Route& route) : packet_(packet), route_(route) {}
+  friend Checked check(const Route& route, Bytes packet);
+
+ public:
+  Checked() = default;  // empty: proves nothing
+  Bytes packet() const { return packet_; }
+  const Route& route() const { return route_; }
+  explicit operator bool() const { return !packet_.empty(); }
+};
+// The only way to obtain a non-empty view: run the full check once.
+inline Checked check(const Route& route, Bytes packet) {
+  return route.permits(packet) ? Checked(packet, route) : Checked();
+}
+
+// Same result as encode_single_in_place for the packet the view was issued
+// for, without a second pass over the header. Any other span is refused.
+inline Bytes encode_single_checked(std::span<Byte> record, const Checked& view) {
+  if (!view || record.size() != single_header + view.packet().size() ||
+      record.data() + single_header != view.packet().data() ||
+      record.size() > single_header + inner_mtu) return {};
+  record[0] = 1;
+  record[1] = 1;
+  write16(record, 2, 0);
+  write16(record, 4, uint16_t(view.packet().size()));
+  return record;
+}
+
+// Framing of an unpadded single-member record, checked independently of the
+// packet inside it. Returns the member or nothing.
+inline Bytes single_member(Bytes record) {
+  if (record.size() < single_header + 28 || record.size() > max_plain || record[0] != 1 || record[1] != 1 ||
+      read16(record, 2) || read16(record, 4) != record.size() - single_header) return {};
+  return record.subspan(single_header);
+}
+
 // Input slots belong to a single session. Output must not alias the pool.
 inline Encoded encode(const Pool& pool, std::span<const Packet> ready, const Route& route, Policy policy,
                       std::span<Byte> out) {

@@ -1,6 +1,8 @@
 #include "batch.hpp"
 #include "fixture.hpp"
 #include "placement.hpp"
+#include "point_state.hpp"
+#include "../fortiswire/include/fortiswire/path_budget.hpp"
 #include <cstdio>
 
 using namespace vpn;
@@ -30,7 +32,107 @@ void single_record_tests() {
           "oversized single record");
 }
 
+static void receive_drain_policy() {
+  using vpn::ReceiveDrain;
+  ReceiveDrain scalar;
+  for (int i = 0; i < 16; ++i) {
+    require(scalar.budget(true) == 1, "scalar receive budget");
+    scalar.observe(1, false);
+  }
+  require(ReceiveDrain(0).maximum == 1 && ReceiveDrain(64).maximum == ReceiveDrain::ceiling, "receive bounds");
+  ReceiveDrain burst(8);
+  // Sparse packets: every wakeup waited, so no read can find the socket empty.
+  for (int i = 0; i < 16; ++i) {
+    require(burst.budget(false) == 1, "sparse receive budget");
+    burst.observe(1, false);
+  }
+  // Backlog: double per immediate wakeup up to the maximum.
+  for (size_t expected : {2u, 4u, 8u, 8u}) {
+    require(burst.budget(true) == expected, "backlog receive budget");
+    burst.observe(expected, false);
+  }
+  // An empty read falls back to the observed depth, never below one.
+  require(burst.budget(true) == 8, "full budget");
+  burst.observe(3, true);
+  require(burst.budget(true) == 3, "observed depth");
+  burst.observe(0, true);
+  require(burst.budget(true) == 1, "minimum receive budget");
+}
+
+// Renewal lead time at one record per inner packet.
+static void renewal_reserve_policy() {
+  using namespace std::chrono_literals;
+  using vpn::lab::PointState;
+  using vpn::lab::RenewalReserve;
+  const auto start = std::chrono::steady_clock::now();
+  PointState client(false, start), server(true, start);
+  const vpn::Byte pinned[]{2, 1, 0, 0, 1, 0, 1}, granted[]{2, 1, 1, 0, 2, 0, 2};
+  (void)client.message();
+  require(client.observe(pinned, start) == PointState::Event::configure && client.grant(), "offer");
+  (void)client.message();
+  require(client.observe(granted, start) == PointState::Event::ready, "active client");
+  constexpr uint32_t budget = PointState::record_budget, fixed = PointState::minimum_reserve;
+  const auto t = start + 1s;
+  // The fixed reserve, and a request below it, behave as before.
+  require(!client.refresh_due(t, fixed + 1, 0) && client.refresh_due(t, fixed, 0) &&
+          client.refresh_due(t, budget, budget - fixed) && !client.refresh_due(t, budget, budget - fixed - 1) &&
+          !client.refresh_due(t, fixed + 1, 0, 0), "fixed reserve changed");
+  // A larger request only moves renewal earlier and stops at half the budget.
+  require(client.refresh_due(t, 300000, 0, 300000) && !client.refresh_due(t, 300001, 0, 300000) &&
+          client.refresh_due(t, budget, budget - 300000, 300000) &&
+          client.refresh_due(t, budget / 2, 0, budget) && !client.refresh_due(t, budget / 2 + 1, 0, budget),
+          "requested reserve bounds");
+  require(!server.refresh_due(t, 1, budget, budget), "gateway requested renewal");
+  // Disabled headroom never asks for more than the fixed reserve.
+  RenewalReserve off(start, 0ms);
+  require(off.update(start + 5s, 900000) == fixed, "disabled headroom");
+  // 1 Gbit/s of 1,420-byte packets is 88,028 records a second. The fixed
+  // reserve then lasts 0.74 s. Three seconds of headroom needs 264,084.
+  RenewalReserve fast(start, 3000ms);
+  require(fast.update(start + 500ms, 44014) == fixed, "rate before the first window");
+  const auto needed = fast.update(start + 1s, 88028);
+  require(needed == 264084 && fixed * 1000ull / 88028 == 744, "reserve at 1 Gbit/s");
+  // One quiet second keeps the earlier rate. Two release it.
+  require(fast.update(start + 2s, 88028) == needed && fast.update(start + 3s, 88028) == fixed, "rate decay");
+  // The request is capped, so the client can still use half of every key.
+  RenewalReserve extreme(start, 60000ms);
+  require(extreme.update(start + 1s, 500000) == budget / 2, "reserve cap");
+}
+
+static void path_budget() {
+  using B = vpn::PathBudget;
+  using F = vpn::OuterFamily;
+  using P = vpn::Protection;
+  require(B::overhead(F::ipv4, P::aegis128l) == 55 && B::overhead(F::ipv6, P::aegis128l) == 75 &&
+          B::overhead(F::ipv4, P::dtls_aes128gcm) == 71 && B::overhead(F::ipv6, P::dtls_aes128gcm) == 91 &&
+          B::overhead(F::ipv4, P::dtls_chacha20) == 63, "record overhead");
+  require(B::outer_datagram(1420, F::ipv4, P::aegis128l) == 1475 &&
+          B::largest_inner(1500, F::ipv4, P::aegis128l) == 1420 &&
+          B::largest_inner(1500, F::ipv6, P::dtls_aes128gcm) == 1409 &&
+          B::largest_inner(1400, F::ipv4, P::aegis128l) == 1345, "inner budget");
+  // A 1,280-byte inner packet does not fit a 1,280-byte outer path.
+  require(B::largest_inner(1280, F::ipv4, P::aegis128l) == 1225 && !B::carries_ipv6(1280, F::ipv4, P::aegis128l) &&
+          !B::carries_ipv6(1334, F::ipv4, P::aegis128l) && B::carries_ipv6(1335, F::ipv4, P::aegis128l) &&
+          B::carries_ipv6(1371, F::ipv6, P::dtls_aes128gcm) && !B::carries_ipv6(1370, F::ipv6, P::dtls_aes128gcm),
+          "IPv6 minimum");
+  require(!B::largest_inner(83, F::ipv4, P::aegis128l) && B::largest_inner(84, F::ipv4, P::aegis128l) == 29 &&
+          !B::largest_inner(0, F::ipv6, P::dtls_aes128gcm), "unusable path");
+  // The mobile adapters use link MTU minus 80, held between 1,280 and 1,420.
+  // Record where that margin holds and where the 1,280 floor exceeds the path.
+  auto heuristic = [](size_t link) { return std::min<size_t>(1420, std::max<size_t>(1280, link - 80)); };
+  for (size_t link : {1500u, 1400u, 1360u})
+    require(B::outer_datagram(heuristic(link), F::ipv4, P::aegis128l) <= link &&
+            B::outer_datagram(heuristic(link), F::ipv4, P::dtls_aes128gcm) <= link &&
+            B::outer_datagram(heuristic(link), F::ipv6, P::aegis128l) <= link, "margin of 80");
+  require(B::outer_datagram(heuristic(1500), F::ipv6, P::dtls_aes128gcm) > 1500 &&
+          B::outer_datagram(heuristic(1334), F::ipv4, P::aegis128l) > 1334 &&
+          B::outer_datagram(heuristic(1350), F::ipv4, P::dtls_aes128gcm) > 1350, "known heuristic gaps moved");
+}
+
 int main() {
+  path_budget();
+  receive_drain_policy();
+  renewal_reserve_policy();
   single_record_tests();
   cpu_set_t allowed;
   CPU_ZERO(&allowed);

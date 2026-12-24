@@ -1,0 +1,22 @@
+workload,full_bytes_per_packet,compact_bytes_per_packet,saving_percent,eligible_percent_of_packets
+"dns-like: 70 B query, 150 B answer",165.0,147.0,10.91,100
+"voice: 20 ms frames, 160 B payload",243.0,225.0,7.41,100
+"game or telemetry: 64 B datagrams",119.0,101.0,15.13,100
+"quic download: two 1,350 B data per 70 B ack",978.3,960.3,1.84,100
+"tcp download: two 1,420 B data per 52 B ack",1019.0,1019.0,0.00,0
+"mixed: 40% tcp bulk, 30% quic bulk, 15% voice, 15% dns by packets",762.3,751.5,1.42,60
+CPU,64,0,30.97,41.64,0
+CPU,64,1,31.00,41.84,0
+CPU,64,2,30.64,41.14,0
+CPU,64,3,31.20,41.41,0
+CPU,64,4,31.79,44.10,0
+CPU,188,0,32.83,45.02,0
+CPU,188,1,31.25,44.03,0
+CPU,188,2,30.79,43.83,0
+CPU,188,3,31.68,43.83,0
+CPU,188,4,31.23,43.83,0
+CPU,1350,0,30.77,78.19,0
+CPU,1350,1,30.29,79.20,0
+CPU,1350,2,31.06,78.51,0
+CPU,1350,3,30.88,78.29,0
+CPU,1350,4,31.06,77.88,0

@@ -1,0 +1,6 @@
+GATEWAY-GUEST-READY 6.18.66 cpus=4 client=ok
+GWBATCH-PASS layout, validation, order, per-record replay and authentication, scalar interoperation
+GWBATCH-PASS sequence limit: 1048576 sequences, last batch processed 7 of 8, then refused
+GWBATCH-PASS expiry: refused after 14499 batches
+GWBATCH-DONE
+LAB-KERNEL-CLEAN

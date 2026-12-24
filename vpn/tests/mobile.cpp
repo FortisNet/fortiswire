@@ -32,6 +32,11 @@ int main() {
     require(traffic.adapter_drops == 1 && traffic.received > 0, "bounded pressure accounting");
   }
   Channel tun(SOCK_DGRAM), gateway(SOCK_DGRAM);
+  // The default receive budget is four. FW_TEST_RECEIVE_BURST=1 repeats the
+  // same contract with the scalar loop, and 8 with the largest budget.
+  require(Supervisor{}.receive_burst == 4, "default client receive budget");
+  const auto* requested = std::getenv("FW_TEST_RECEIVE_BURST");
+  const unsigned burst = requested ? integer(requested, 8) : Supervisor{}.receive_burst;
   for (int cycle = 0; cycle < 2; ++cycle) {
     const bool dual = cycle == 1;
     const bool overlap = !dual && std::getenv("FW_LONG_RENEWAL");
@@ -40,10 +45,14 @@ int main() {
     Traffic tx, rx;
     Channel client(SOCK_STREAM), server(SOCK_STREAM);
     std::thread remote([&] {
-      transfer(true, link.b, gateway.pair[1], true, 1, nullptr, true, {server.pair[1], server.pair[1], "", false, false, &rx});
+      Supervisor settings{server.pair[1], server.pair[1], "", false, false, &rx};
+      settings.receive_burst = burst;
+      transfer(true, link.b, gateway.pair[1], true, 1, nullptr, true, settings);
     });
     std::thread local([&] {
-      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, {client.pair[1], client.pair[1], "", true, overlap, &tx, nullptr, dual});
+      Supervisor settings{client.pair[1], client.pair[1], "", true, overlap, &tx, nullptr, dual};
+      settings.receive_burst = burst;
+      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, settings);
     });
     client.expect('P');
     client.expect(1);

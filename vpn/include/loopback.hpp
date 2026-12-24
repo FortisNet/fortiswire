@@ -1,6 +1,8 @@
 #pragma once
 #include <arpa/inet.h>
+#include <netinet/in.h>
 #include <fcntl.h>
+#include <cerrno>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -8,8 +10,44 @@
 #include <utility>
 
 namespace vpn::lab {
+#ifdef FW_COLD_FAILURES
+// Experiment D1. Keep the code that builds and throws an error out of line
+// and marked cold, so the compiler lays the success path out contiguously.
+// The check itself still runs on every call.
+[[gnu::cold, gnu::noinline, noreturn]] inline void fail(const char* reason) { throw std::runtime_error(reason); }
+inline void require(bool ok, const char* reason) {
+  if (!ok) [[unlikely]] fail(reason);
+}
+#else
 inline void require(bool ok, const char* reason) {
   if (!ok) throw std::runtime_error(reason);
+}
+#endif
+
+// Outer IPv4 datagrams normally carry Don't Fragment on Linux, so a
+// smaller hop on the path drops full-size records and reports it. Where that
+// report is filtered, the records vanish silently. With the flag cleared the
+// router fragments instead and the peer's kernel reassembles. Every case
+// that worked before still works, and the filtered case works too, provided
+// fragments pass. Apple platforms do not set the flag by default.
+inline void allow_outer_fragmentation([[maybe_unused]] int fd, [[maybe_unused]] bool allow) {
+#if defined(__linux__) && defined(IP_MTU_DISCOVER)
+  const int mode = allow ? IP_PMTUDISC_DONT : IP_PMTUDISC_WANT;
+  setsockopt(fd, IPPROTO_IP, IP_MTU_DISCOVER, &mode, sizeof mode);
+#endif
+}
+
+// A router that cannot forward a datagram with Don't Fragment set reports it,
+// and the kernel raises that report as a pending error on a connected socket.
+// It only says one datagram was too large for the path, and it is not
+// authenticated, so it must not end a session. Clear it and drop POLLERR from
+// `events`. Any other error keeps its POLLERR, so the caller fails as before.
+inline short forgive_path_size(int fd, short events) {
+  if (!(events & POLLERR) || (events & (POLLNVAL | POLLHUP))) return events;
+  int error = 0;
+  socklen_t size = sizeof error;
+  if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) < 0 || error != EMSGSIZE) return events;
+  return short(events & ~POLLERR);
 }
 
 // No externally supplied endpoint, wildcard bind, TUN or routing privileges.

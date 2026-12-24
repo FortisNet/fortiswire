@@ -78,6 +78,55 @@ Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired
 
 [Verification and remaining release gates](../docs/benchmarks/lifecycle/README.md) cover the pinned Linux receiver, expiry, DTLS retransmission, fair scheduling, churn, resource exhaustion and TCP continuity. Use `sh vpn/lab.sh churn` and `sh vpn/lab.sh dispatch` to produce the two CSV inputs for `vpn/bench/lifecycle_report.py`.
 
+### Receive drain, path counters and pressure tests
+
+The point worker that the mobile clients embed, and the shared gateway dispatcher, read up to four waiting records per socket wakeup. One wakeup is one return from `poll`. The previous loop read one record, delivered it and called `poll` again, which is three system calls per received packet. The [receive drain guide](../docs/receive-drain.md) explains the rules in plain terms: the budget starts at one, doubles only when the last turn was full and the next `poll` returned at once, drops to the observed depth after an empty read, and never waits for a packet.
+
+| Setting | Where | Default | Scalar loop |
+|---|---|---|---|
+| `FW_RECEIVE_BURST` | environment of `fortiswired` | 4 | `FW_RECEIVE_BURST=1` |
+| `Supervisor::receive_burst` | embedded clients and `fortis-link` | 4 | 1 |
+| `Supervisor::renewal_headroom_ms` | embedded clients | 0, the fixed 65,536-record reserve | 0 |
+
+Build with `-DFW_PATH_COUNTERS` to make each worker print one `FWPATH` line when it ends. The line counts waits, adapter reads, sends, consumed sequences, delivered and dropped records, receives, empty reads, deliveries, adapter drops, the packets taken per turn, renewal requests and how late control messages left. It holds no addresses, keys, sequence numbers or packet contents. Without the flag the counters compile to nothing.
+
+A send has three outcomes, not two. `Endpoint::send` returns `Sent::delivered`, `Sent::dropped` or `Sent::failed`. A dropped record met a full socket: its sequence number is spent and must never be reused, but the session continues and the packet must not be counted as sent. `Endpoint::write` still returns true for the first two. `Traffic::sent` counts delivered records only, and `Traffic::send_drops` counts the rest.
+
+New checks, run inside the lab container from `vpn` with `AEGIS_DIR` pointing at the extracted pinned libaegis source and the current directory holding `tests/credentials.sh` output:
+
+```sh
+make OUT=/tmp/b AEGIS_DIR=/aegis /tmp/b/pressure && /tmp/b/pressure     # forced descriptor and adapter pressure, drain order and budget
+/tmp/b/unit                                                              # drain policy, renewal reserve, path budget
+FW_TEST_RECEIVE_BURST=1 /tmp/b/mobile && /tmp/b/mobile                   # supervisor contract, scalar and default
+```
+
+`pressure` builds with `FW_GATEWAY_FIXTURE`, which lets a local datagram socket stand in for the kernel session descriptor so that a refused write can be forced without the driver. That flag refuses to compile outside an instrumented gateway test build.
+
+Two benchmarks share one CSV layout and one report tool, [path_report.py](bench/path_report.py):
+
+- [bench/path.cpp](bench/path.cpp) runs the client and exit loops over UDP loopback. [Results](../docs/benchmarks/path-drain/README.md): +34% to +40% throughput in one direction at a budget of four.
+- [bench/gateway_path.cpp](bench/gateway_path.cpp) runs as init of a disposable guest against the real `/dev/fortiswire-gateway`. [Results](../docs/benchmarks/gateway-drain/README.md): +48% to +89% upload throughput with 32 slots at a budget of four, no change for downloads.
+
+[bench/drain_model.py](bench/drain_model.py) reads the same rows, fits the cost model *T* = *a* + *w*·*p* (time per packet as a fixed part plus the wait cost times waits per packet), prints the predicted and measured gain per budget and runs an exact sign test on the paired blocks. Give it only the directions in which the worker under test receives: `python3 -B bench/drain_model.py LABEL down,up FILE.csv`.
+
+Later additions, all described in the [two-guest lab report](../docs/benchmarks/two-guest-lab/README.md):
+
+| Setting | Where | Default | Old behaviour |
+|---|---|---|---|
+| `Supervisor::send_pressure`, `FW_SEND_PRESSURE` | clients, `fortis-link`, gateway dispatcher | on: a refused send loses one packet and gates the adapter | `false`, `fail` |
+| `FW_GATEWAY_BATCH` | `fortiswired` | on where the driver offers batch calls | `no` |
+| `Supervisor::renewal_headroom_ms` | mobile clients | 3000 | 0 |
+| `FW_GATEWAY_WORKERS` | `fortiswired --gateway` | one dispatcher process per online CPU, at most four | `1` |
+| `Supervisor::outer_df`, `FW_OUTER_DF` | clients, `fortis-link`, gateway, on Linux and Android | off: outer datagrams may be fragmented | `true`, `on` |
+| `Supervisor::socket_batch`, `FW_SOCKET_BATCH` | clients on Linux and Android | 0, off | |
+| `Supervisor::socket_segment`, `FW_SOCKET_GSO` | with socket batching | off | |
+| `Supervisor::aggregate`, `FW_AGGREGATE` | clients, `fortis-link`, gateway dispatcher. Lab only: both ends or neither | 0, off. `4` lets waiting IPv4 exit packets share a record | |
+| `-DFW_CLEAR_ERRORS_PER_RECORD` | compile time, every endpoint | not defined: the OpenSSL error queue is cleared only before an OpenSSL I/O call | defined |
+
+New tests: `aggregate` (shared records: builder, parser and every refusal, no sockets), `send_pressure` and `socket_batch` (build with `-DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS` and libaegis), and `tests/gateway_batch_guest.cpp`, which runs as root in a guest against the real driver. A "message too long" socket error, which is how a router's path-size report arrives, costs one record and no longer ends a session. This has no switch. New benchmarks: `bench/mtu_report.py` for the path-size runs, `bench/byte_model.py` for header-saving arithmetic, `bench/renewal_load.cpp` for renewal lead time, and `bench/lab_load.cpp` with `bench/lab_client.cpp` for the two-guest lab, reported by `bench/lab2_report.py`.
+
+On this development Mac the default lab image has no OpenSSL headers. Use `BUILDER=fw-core:local sh vpn/lab.sh test`.
+
 ### Linux queue experiments
 
 [Queue results and reproduction](../docs/benchmarks/queues/README.md) compare bounded adaptive processing, CPU affinity and one to three TUN queues. The segmented UDP socket experiment runs separately with `sh vpn/lab.sh segments`.

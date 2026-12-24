@@ -1,0 +1,181 @@
+. /work/runs.sh
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block0 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down64x1-block0 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block0 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block0 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block0 4 8 2
+CLIENT_ENV=; up off.upmixx1-block0 4 1 mix 2 0 0
+CLIENT_ENV=; up off.paced64x1-block0 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block0 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block0 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block0 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x1-block0 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block0 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block0 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block0 4 8 64 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block0 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block0 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block0 4 1 1420 2 0
+CLIENT_ENV=; up off.up1420x1-block0 4 1 1420 2 0 0
+CLIENT_ENV=; down off.down1420x1-block1 4 1 1420 2 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block1 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block1 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.paced64x1-block1 4 1 64 2 20000 200
+CLIENT_ENV=; up off.upmixx1-block1 4 1 mix 2 0 0
+CLIENT_ENV=; down off.down64x1-block1 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block1 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block1 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block1 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block1 4 8 64 2 0 0
+CLIENT_ENV=; up off.up1420x1-block1 4 1 1420 2 0 0
+CLIENT_ENV=; up off.up64x1-block1 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block1 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block1 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block1 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block1 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block1 4 8 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block1 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block2 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block2 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block2 4 8 2
+CLIENT_ENV=; down off.down1420x1-block2 4 1 1420 2 0
+CLIENT_ENV=; up off.up1420x1-block2 4 1 1420 2 0 0
+CLIENT_ENV=; tcp off.tcpx1-block2 4 1 2
+CLIENT_ENV=; up off.paced64x1-block2 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block2 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; up off.upmixx1-block2 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block2 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block2 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x1-block2 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block2 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down64x1-block2 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block2 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block2 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block2 4 8 64 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block2 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block3 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.upmixx1-block3 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block3 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block3 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block3 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block3 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block3 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block3 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block3 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block3 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up1420x1-block3 4 1 1420 2 0 0
+CLIENT_ENV=; down off.down64x1-block3 4 1 64 1 0
+CLIENT_ENV=; up off.paced64x1-block3 4 1 64 2 20000 200
+CLIENT_ENV=; up off.up64x8-block3 4 8 64 2 0 0
+CLIENT_ENV=; down off.down1420x1-block3 4 1 1420 2 0
+CLIENT_ENV=; tcp off.tcpx8-block3 4 8 2
+CLIENT_ENV=; up off.up64x1-block3 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block3 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x1-block4 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block4 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; up off.upmixx1-block4 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block4 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block4 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block4 4 8 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block4 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block4 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block4 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block4 4 8 64 2 0 0
+CLIENT_ENV=; down off.down64x1-block4 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block4 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up1420x1-block4 4 1 1420 2 0 0
+CLIENT_ENV=; tcp off.tcpx1-block4 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block4 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block4 4 1 1420 2 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block4 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.paced64x1-block4 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block5 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block5 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block5 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x1-block5 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block5 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block5 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block5 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down64x1-block5 4 1 64 1 0
+CLIENT_ENV=; up off.paced64x1-block5 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block5 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block5 4 8 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block5 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block5 4 8 64 2 0 0
+CLIENT_ENV=; up off.upmixx1-block5 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block5 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block5 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up1420x1-block5 4 1 1420 2 0 0
+CLIENT_ENV=; down off.down1420x1-block5 4 1 1420 2 0
+CLIENT_ENV=; up off.up1420x1-block6 4 1 1420 2 0 0
+CLIENT_ENV=; tcp off.tcpx1-block6 4 1 2
+CLIENT_ENV=; down off.down64x1-block6 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block6 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block6 4 1 1420 2 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block6 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block6 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block6 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block6 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block6 4 8 2
+CLIENT_ENV=; up off.up64x1-block6 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block6 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block6 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block6 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; up off.paced64x1-block6 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block6 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.upmixx1-block6 4 1 mix 2 0 0
+CLIENT_ENV=; up off.up64x8-block6 4 8 64 2 0 0
+CLIENT_ENV=; up off.up64x8-block7 4 8 64 2 0 0
+CLIENT_ENV=; up off.up1420x1-block7 4 1 1420 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block7 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block7 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block7 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block7 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.upmixx1-block7 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block7 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block7 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block7 4 1 1420 2 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block7 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block7 4 8 2
+CLIENT_ENV=; down off.down64x1-block7 4 1 64 1 0
+CLIENT_ENV=; up off.up64x1-block7 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block7 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.paced64x1-block7 4 1 64 2 20000 200
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block7 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block7 4 1 2
+CLIENT_ENV=; up off.up64x8-block8 4 8 64 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block8 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up1420x1-block8 4 1 1420 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block8 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block8 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block8 4 1 1420 2 0
+CLIENT_ENV=; tcp off.tcpx1-block8 4 1 2
+CLIENT_ENV=; up off.paced64x1-block8 4 1 64 2 20000 200
+CLIENT_ENV=; up off.up64x1-block8 4 1 64 1 0 0
+CLIENT_ENV=; down off.down64x1-block8 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block8 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx8-block8 4 8 2
+CLIENT_ENV=; up off.upmixx1-block8 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block8 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block8 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block8 4 1 1420 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block8 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block8 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up1420x1-block9 4 1 1420 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.upmixx1-block9 4 1 mix 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down1420x1-block9 4 1 1420 2 0
+CLIENT_ENV=; tcp off.tcpx8-block9 4 8 2
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down64x1-block9 4 1 64 1 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x1-block9 4 1 64 1 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x8-block9 4 8 64 2 0 0
+CLIENT_ENV=; up off.paced64x1-block9 4 1 64 2 20000 200
+CLIENT_ENV=; up off.upmixx1-block9 4 1 mix 2 0 0
+CLIENT_ENV=FW_AGGREGATE=4; down agg.down1420x1-block9 4 1 1420 2 0 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up64x8-block9 4 8 64 2 0 0 FW_AGGREGATE=4
+CLIENT_ENV=; down off.down64x1-block9 4 1 64 1 0
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx1-block9 4 1 2 FW_AGGREGATE=4
+CLIENT_ENV=; tcp off.tcpx1-block9 4 1 2
+CLIENT_ENV=FW_AGGREGATE=4; tcp agg.tcpx8-block9 4 8 2 FW_AGGREGATE=4
+CLIENT_ENV=FW_AGGREGATE=4; up agg.paced64x1-block9 4 1 64 2 20000 200 FW_AGGREGATE=4
+CLIENT_ENV=; up off.up64x1-block9 4 1 64 1 0 0
+CLIENT_ENV=FW_AGGREGATE=4; up agg.up1420x1-block9 4 1 1420 2 0 0 FW_AGGREGATE=4

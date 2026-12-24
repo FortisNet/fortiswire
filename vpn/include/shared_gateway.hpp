@@ -148,7 +148,7 @@ struct GatewaySlot {
   }
 
   void run(Device& d, unsigned i, const Credentials& keys, int channel, pollfd* f,
-           Scratch& buf, bool finish) {
+           Scratch& buf, bool finish, bool immediate = false) {
     if (!enabled) {
       candidate.reset();
       retire();
@@ -161,9 +161,12 @@ struct GatewaySlot {
     if (current && (f[1].revents || f[2].revents || current->wake <= Time::now())) {
       try {
         require(!(f[2].revents & (POLLERR | POLLNVAL | POLLHUP)), "adapter lost");
-        current->advance(f[1].revents, *d.pin, buf, tun->fd, d.internet);
+        if (f[1].revents & POLLOUT) current->blocked = false;
+        const auto taken = current->drain(f[1].revents, *d.pin, buf, tun->fd, d.internet, immediate);
+        // A duplex turn sends as many packets as it received, at least one.
         if (f[2].revents & POLLIN)
-          current->transmit(tun->fd, buf, d.internet, finish, f[1].revents ? 1 : 4);
+          current->transmit(tun->fd, buf, d.internet, finish,
+                            (f[1].revents & POLLIN) ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
       } catch (const std::exception&) { retire(); }
     }
     if (!pending && !candidate && (f[0].revents & POLLIN)) {
@@ -240,9 +243,21 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   slot.enabled = device.pin && device.pin->current();
 }
 
-void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
+// Phase 6. With more than one worker, worker k owns the slots whose index is
+// k modulo the worker count and never touches any other slot: it closes
+// their listeners and leaves them out of its wait. A slot, its socket, its
+// adapter, its keys and its sequences therefore still have exactly one owner
+// and one thread. The default is one worker, which is the previous design.
+void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned worker = 0, unsigned workers = 1) {
   const bool internet = devices.front().internet;
-  if (!registry::managed) restrict_worker(devices.front().udp->fd());
+  auto owned = [&](size_t i) { return i % workers == worker; };
+  for (size_t i = 0; i < devices.size(); ++i)
+    if (!owned(i)) devices[i].udp.reset();
+  // Any descriptor this worker owns will do for the nonblocking check.
+  int probe = channel;
+  for (size_t i = 0; i < devices.size() && probe == channel; ++i)
+    if (owned(i)) probe = devices[i].udp->fd();
+  if (!registry::managed) restrict_worker(probe);
   int factory = -1;
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_MANAGED)
   std::optional<File> gateway;
@@ -275,7 +290,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     // Load the server key before giving up filesystem and network privileges.
     require(!setgroups(0, nullptr) && !setgid(65533) && !setuid(65533) &&
             !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent, "gateway identity");
-    restrict_worker(devices.front().udp->fd());
+    restrict_worker(probe);
   }
   const char* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish = offload && !std::strcmp(offload, "yes");
@@ -283,18 +298,40 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   if (registry::managed) {
     keys.configure_listener(RoamingCookie::configure);
     for (size_t i = 0; i < devices.size(); ++i)
-      if (devices[i].allowed.roaming) slots[i].cookie.emplace();
+      if (owned(i) && devices[i].allowed.roaming) slots[i].cookie.emplace();
   }
   std::vector<pollfd> fds(4 * slots.size() + 1);
   fds.back() = {channel, POLLIN, 0};
   alignas(16) Scratch scratch{};
   auto check = Time::now();
+#ifdef FW_PATH_COUNTERS
+  const PathReport report{"shared-gateway"};
+#endif
+  if (const auto* once = std::getenv("FW_SINGLE_PASS")) single_pass = !std::strcmp(once, "yes");
+  if (const auto* pressure = std::getenv("FW_SEND_PRESSURE")) pressure_gate = std::strcmp(pressure, "fail") != 0;
+  if (const auto* df = std::getenv("FW_OUTER_DF")) outer_df = std::strcmp(df, "off") != 0;
+  // Experiment, off by default. Only a value of 2 to 4 turns it on.
+  if (const auto* share = std::getenv("FW_AGGREGATE")) {
+    const int wanted = std::atoi(share);
+    aggregate = wanted >= 2 && wanted <= int(aggregate_limit) ? unsigned(wanted) : 0;
+  }
+#ifdef FW_KERNEL_GATEWAY
+  if (const auto* batch = std::getenv("FW_GATEWAY_BATCH")) gateway_batching = std::strcmp(batch, "no") != 0;
+#endif
+  // Unset keeps the default of four. FW_RECEIVE_BURST=1 is the off switch.
+  // Any value other than 2, 4 or 8 also selects one record per wakeup, so a
+  // mistyped setting falls back to the simplest loop.
+  if (const auto* burst = std::getenv("FW_RECEIVE_BURST")) {
+    const std::string_view value = burst;
+    receive_burst = value == "2" ? 2 : value == "4" ? 4 : value == "8" ? 8 : 1;
+  }
   while (!stopping) {
     auto now = Time::now();
     if (now >= check) {
       registry::refresh_leases();
       for (unsigned i = 0; i < slots.size(); ++i) {
         auto& slot = slots[i];
+        if (!owned(i)) continue;
         if (!registry::managed) {
           slot.enabled = admitted(i);
           continue;
@@ -320,10 +357,15 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     for (unsigned i = 0; i < slots.size(); ++i) {
       auto& s = slots[i];
       auto* f = &fds[i * 4];
+      if (!owned(i)) {
+        for (int k = 0; k < 4; ++k) f[k] = {-1, 0, 0};
+        continue;
+      }
       auto& sock = devices[i].udp;
       f[0] = {sock && !s.pending && now >= s.earliest ? sock->fd() : -1, POLLIN, 0};
-      f[1] = {s.current ? s.current->socket.fd() : -1, POLLIN, 0};
-      f[2] = {s.tun ? s.tun->fd : -1, POLLIN, 0};
+      const bool held = pressure_gate && s.current && s.current->blocked;
+      f[1] = {s.current ? s.current->socket.fd() : -1, short(POLLIN | (held ? POLLOUT : 0)), 0};
+      f[2] = {s.tun && !held ? s.tun->fd : -1, POLLIN, 0};
       f[3] = {s.candidate && !s.pending ? s.candidate->socket.fd() : -1, POLLIN, 0};
       if (sock && s.earliest > now) until = std::min(until, s.earliest);
       if (s.current) until = std::min(until, s.current->wake);
@@ -334,9 +376,18 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     int n = poll(fds.data(), fds.size(), std::max(0, int(ms)));
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "gateway poll");
+    const bool immediate = n > 0 && Time::now() - now < 50us;
+#ifdef FW_PATH_COUNTERS
+    ++path_counters.wakeups;
+    path_counters.timeouts += !n;
+    for (unsigned i = 0; i < slots.size(); ++i) {
+      path_counters.socket_ready += bool(fds[4 * i + 1].revents & POLLIN);
+      path_counters.adapter_ready += bool(fds[4 * i + 2].revents & POLLIN);
+    }
+#endif
     if ((fds.back().revents & (POLLHUP | POLLERR | POLLNVAL)) || stopping) break;
     for (unsigned i = 0; i < slots.size(); ++i)
-      slots[i].run(devices[i], i, slots[i].product ? *product_keys : keys, channel, &fds[4 * i], scratch, finish);
+      if (owned(i)) slots[i].run(devices[i], i, slots[i].product ? *product_keys : keys, channel, &fds[4 * i], scratch, finish, immediate);
     // Finish after consuming the readiness snapshot for the previous owners.
     if (fds.back().revents & POLLIN) {
       Rights reply;
@@ -352,44 +403,71 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
 
 void shared_gateway(std::vector<Device>& devices) {
   for (auto& d : devices) reusable(*d.udp);
-  int pair[2];
-  require(!socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair), "gateway channel");
-  File supervisor(pair[0]), worker(pair[1]);
+  // Several dispatcher processes, each owning its own share of the slots.
+  // A managed gateway uses one per online CPU, at most four. The lab modes
+  // use one. FW_GATEWAY_WORKERS=N sets it, and 1 restores a single
+  // dispatcher. A product pool hands sessions from one slot to another, so
+  // it always uses one worker.
+  unsigned workers = 1;
+  if (registry::managed) {
+    const long online = sysconf(_SC_NPROCESSORS_ONLN);
+    workers = unsigned(std::clamp<long>(online, 1, 4));
+  }
+  if (const auto* wanted = std::getenv("FW_GATEWAY_WORKERS")) {
+    const int n = std::atoi(wanted);
+    if (n >= 1 && n <= 8) workers = unsigned(n);
+  }
+  if (registry::product_pool || workers > devices.size()) workers = 1;
   auto parent = getpid();
-  auto pid = fork();
-  require(pid >= 0, "gateway fork");
-  if (!pid) {
-    supervisor.reset();
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
-    try {
-      dispatch(devices, worker.fd, parent);
-      _exit(0);
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "Gateway stopped (%s)\n", e.what());
-      _exit(1);
+  std::vector<std::unique_ptr<File>> channels;
+  std::vector<std::unique_ptr<Child>> children;
+  for (unsigned k = 0; k < workers; ++k) {
+    int pair[2];
+    require(!socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair), "gateway channel");
+    File supervisor(pair[0]), worker(pair[1]);
+    auto pid = fork();
+    require(pid >= 0, "gateway fork");
+    if (!pid) {
+      supervisor.reset();
+      channels.clear();  // a worker holds no other worker's channel
+      if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
+      try {
+        dispatch(devices, worker.fd, parent, k, workers);
+        _exit(0);
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "Gateway stopped (%s)\n", e.what());
+        _exit(1);
+      }
     }
+    children.push_back(std::make_unique<Child>(pid));
+    channels.push_back(std::make_unique<File>(std::exchange(supervisor.fd, -1)));
   }
-  worker.reset();
   for (auto& d : devices) d.udp.reset();
-  Child child(pid);
+  std::vector<pollfd> waits(workers);
   while (!stopping) {
-    pollfd p{supervisor.fd, POLLIN, 0};
-    int n = poll(&p, 1, 250);
+    for (unsigned k = 0; k < workers; ++k) waits[k] = {channels[k]->fd, POLLIN, 0};
+    int n = poll(waits.data(), waits.size(), 250);
     if (!n || (n < 0 && errno == EINTR)) continue;
-    unsigned char slot{};
-    require(n > 0 && recv(supervisor.fd, &slot, 1, 0) == 1 && slot && slot <= devices.size(),
-            "gateway worker lost");
-    try {
-      registry::refresh_leases();
-      require(admitted(slot - 1), "revoked");
-      Adapter tun(slot - 1);
-      tun.activate(slot, devices.front().internet && dual_stack());
-      Rights reply;
-      reply.slot = slot;
-      reply.reply(supervisor.fd, tun.fd());
-    } catch (const std::exception&) {
-      require(send(supervisor.fd, &slot, 1, MSG_NOSIGNAL) == 1, "gateway denied");
+    require(n > 0, "gateway worker lost");
+    for (unsigned k = 0; k < workers; ++k) {
+      if (!waits[k].revents) continue;
+      const int channel = channels[k]->fd;
+      unsigned char slot{};
+      // A worker may only ask for an adapter of a slot it owns.
+      require(recv(channel, &slot, 1, 0) == 1 && slot && slot <= devices.size() &&
+              (slot - 1) % workers == k, "gateway worker lost");
+      try {
+        registry::refresh_leases();
+        require(admitted(slot - 1), "revoked");
+        Adapter tun(slot - 1);
+        tun.activate(slot, devices.front().internet && dual_stack());
+        Rights reply;
+        reply.slot = slot;
+        reply.reply(channel, tun.fd());
+      } catch (const std::exception&) {
+        require(send(channel, &slot, 1, MSG_NOSIGNAL) == 1, "gateway denied");
+      }
     }
   }
-  supervisor.reset();
+  channels.clear();
 }
