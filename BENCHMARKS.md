@@ -1,5 +1,9 @@
 # VPN measurements
 
+- [Gateway lab: drain with real TUN and firewall, and a queue test](docs/benchmarks/gateway-lab/README.md) • The stock Node OS gateway test passes with the new package. In the lab topology with real TUN devices, the Node OS ruleset and NAT, the drain gives +35% to +58% throughput and 26% to 37% less gateway CPU per packet with 32 slots, 10 of 10 blocks. `fq_codel` and `fq` on the TUN device change nothing: the TUN driver drops before the queue discipline holds a packet.
+
+- [Follow-up experiments A to E](docs/benchmarks/follow-up/README.md) • Five research ideas tested in isolation, none enabled. Single-pass validation saves 17 ns per packet (0.5%) and a flow cache nothing. No compiler variant reaches 5% and link-time optimisation is 10% slower at full-size packets. Kernel time is 65% to 83% of every worker. A stateless compact record saves 18 bytes per UDP packet: 15% on 64-byte datagrams, under 2% on bulk. A fair scheduler helps only in a queue FortisWire does not own.
+
 - [Receive drain with the kernel gateway driver](docs/benchmarks/gateway-drain/README.md) • 860 guest runs, none failed. A gateway budget of four raised upload throughput by 48% to 89% with 32 slots and cut CPU per delivered GiB by 26% to 46%. Downloads were unchanged. Explains why a loopback bench made a faster client look 18% slower.
 - [Receive drain in the client loop, send accounting and path counters](docs/benchmarks/path-drain/README.md) • 840 loopback runs, none failed. A budget of four raised throughput by 31% to 40% and cut worker CPU per delivered GiB by 23% to 29%. A budget of eight raised duplex loss and was not chosen.
 

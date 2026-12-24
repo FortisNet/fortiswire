@@ -13,6 +13,8 @@
 | Client loop when the client is the slowest part | 34% to 40% more data per second, 26% to 29% less CPU per byte | [path-drain](benchmarks/path-drain/README.md) |
 | Downloads through the gateway | no gain from the gateway side | [gateway-drain](benchmarks/gateway-drain/README.md) |
 
+A later run in the Node OS gateway lab, with real network adapters, the Node OS firewall and address translation, confirmed the gain for uploads: 35% to 58% more data per second with 32 slots ([gateway-lab](benchmarks/gateway-lab/README.md)).
+
 These are laboratory results on one arm64 laptop with both ends on the same machine. They are not a promise for a phone on a mobile network. The section "What is not proven" lists what is missing.
 
 ## 1. Background
