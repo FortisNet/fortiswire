@@ -16,13 +16,22 @@ inline bool public_v4(Bytes ip) {
          !(a == 203 && b == 0 && c == 113);
 }
 
-inline bool exit_route(Route& route, Bytes packet, bool to_internet) {
+// Complete the route from the packet's public address. No packet check yet.
+inline bool exit_target(Route& route, Bytes packet, bool to_internet) {
   if (packet.size() < 28 || packet.size() > inner_mtu) return false;
   auto remote = packet.subspan(to_internet ? 16 : 12, 4);
   if (!public_v4(remote)) return false;
   auto& field = to_internet ? route.destination : route.source;
   std::copy(remote.begin(), remote.end(), field.begin());
-  return route.permits(packet);
+  return true;
+}
+inline bool exit_route(Route& route, Bytes packet, bool to_internet) {
+  return exit_target(route, packet, to_internet) && route.permits(packet);
+}
+// Experiment A. One pass: classify the remote address, complete the route and
+// validate the packet, returning proof for the encoder or the deliverer.
+inline Checked exit_checked(Route route, Bytes packet, bool to_internet) {
+  return exit_target(route, packet, to_internet) ? check(route, packet) : Checked();
 }
 // Docker Desktop can deliver TCP segments carrying a virtual NIC checksum
 // placeholder across its uplink. Only finish checksums on the local test

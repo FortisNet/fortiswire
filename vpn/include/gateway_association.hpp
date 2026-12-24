@@ -5,6 +5,10 @@
 // FW_RECEIVE_BURST=1 restores one record per wakeup. Set once, before any
 // admission.
 static unsigned receive_burst = 4;
+// Experiment A, off by default. FW_SINGLE_PASS=yes validates each IPv4 exit
+// packet once on the plain path. Translated slots, trial traffic, restricted
+// sessions and IPv6 keep the existing two-pass code.
+static bool single_pass = false;
 struct Association {
   ReceiveDrain receive{receive_burst};
   Socket socket;
@@ -92,6 +96,13 @@ struct Association {
         else FW_COUNT(in_denied, 1);
         return false;
       }
+      if (single_pass && internet && !product && !admission.restricted && local_slot == assignment.slot()) {
+        const auto member = single_member(data);
+        const auto view = member.empty() ? Checked() : exit_checked(lease_route(assignment.slot()), member, true);
+        if (!view) { FW_COUNT(in_denied, 1); return false; }
+        deliver_packet(tun, view.packet());
+        return false;
+      }
       auto inbound = lease_route(assignment.slot());
       if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
                        !exit_route(inbound, data.subspan(6), true))) { FW_COUNT(in_denied, 1); return false; }
@@ -177,6 +188,12 @@ struct Association {
         continue;
       }
       Route route{leased.destination, leased.source};
+      if (single_pass && internet && !finish && local_slot == assignment.slot()) {
+        const auto view = exit_checked(route, Bytes(buf).first(n), false);
+        if (!view) { FW_COUNT(out_denied, 1); continue; }
+        send(encode_single_checked(frame.first(single_header + n), view));
+        continue;
+      }
       if (internet && !exit_route(route, Bytes(buf).first(n), false)) { FW_COUNT(out_denied, 1); continue; }
       if (internet && finish) finish_tcp_checksum(buf.first(n));
       if (local_slot != assignment.slot()) {

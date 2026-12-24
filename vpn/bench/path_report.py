@@ -22,7 +22,7 @@ def parse(lines):
         if cell[0] == "FAILED":
             failed.append(cell[1:])
             continue
-        if len(cell) not in (36, 38, 42) or cell[8] != "client" or cell[21] != "exit":
+        if len(cell) not in (36, 38, 42, 46) or cell[8] != "client" or cell[21] != "exit":
             continue
         mode, _, block = cell[0].partition("-block")
         row = {"mode": mode, "block": block, "suite": cell[1], "direction": cell[2], "size": int(cell[3]),

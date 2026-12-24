@@ -8,9 +8,19 @@
 #include <utility>
 
 namespace vpn::lab {
+#ifdef FW_COLD_FAILURES
+// Experiment D1. Keep the code that builds and throws an error out of line
+// and marked cold, so the compiler lays the success path out contiguously.
+// The check itself still runs on every call.
+[[gnu::cold, gnu::noinline, noreturn]] inline void fail(const char* reason) { throw std::runtime_error(reason); }
+inline void require(bool ok, const char* reason) {
+  if (!ok) [[unlikely]] fail(reason);
+}
+#else
 inline void require(bool ok, const char* reason) {
   if (!ok) throw std::runtime_error(reason);
 }
+#endif
 
 // No externally supplied endpoint, wildcard bind, TUN or routing privileges.
 class Socket {

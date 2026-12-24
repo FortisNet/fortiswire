@@ -34,8 +34,10 @@ static uint64_t ns() {
 
 int main(int argc, char** argv) {
   // path LABEL up|down|duplex SIZE PACKETS [RECEIVE_BURST]
-  require(argc == 5 || argc == 6, "usage: path LABEL up|down|duplex SIZE PACKETS [RECEIVE_BURST]");
-  const unsigned burst = argc == 6 ? integer(argv[5], 8) : 1;
+  // A seventh argument "single" turns on single-pass validation at both ends.
+  require(argc >= 5 && argc <= 7, "usage: path LABEL up|down|duplex SIZE PACKETS [RECEIVE_BURST [single]]");
+  const unsigned burst = argc >= 6 ? integer(argv[5], 8) : 1;
+  const bool single = argc == 7 && std::string_view(argv[6]) == "single";
   const std::string_view direction = argv[2];
   const size_t size = integer(argv[3], inner_mtu);
   const size_t packets = integer(argv[4], 900000);
@@ -55,12 +57,14 @@ int main(int argc, char** argv) {
     Supervisor s{server.pair[1], server.pair[1], "", false, false, &rx};
     s.counters = &server_counters;
     s.receive_burst = burst;
+    s.single_pass = single;
     try { transfer(true, link.b, exit_adapter.pair[1], true, 1, nullptr, true, s); } catch (const std::exception&) {}
   });
   std::thread local([&] {
     Supervisor s{client.pair[1], client.pair[1], "", true, false, &tx};
     s.counters = &client_counters;
     s.receive_burst = burst;
+    s.single_pass = single;
     try { transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, s); } catch (const std::exception&) {}
   });
   client.expect('P');
@@ -127,6 +131,12 @@ int main(int argc, char** argv) {
               (unsigned long long)got_up, (unsigned long long)got_down, (unsigned long long)(end > start ? end - start : 0));
   row("client", client_counters);
   row("exit", server_counters);
-  std::printf(",%llu,%llu,%llu,%llu\n", (unsigned long long)tx.send_drops.load(), (unsigned long long)rx.send_drops.load(),
+  std::printf(",%llu,%llu,%llu,%llu", (unsigned long long)tx.send_drops.load(), (unsigned long long)rx.send_drops.load(),
               (unsigned long long)client_counters.receive_empty, (unsigned long long)server_counters.receive_empty);
+  // Sleeps, preemptions, then user and kernel thread time, client first.
+  std::printf(",%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+              (unsigned long long)client_counters.slept, (unsigned long long)client_counters.preempted,
+              (unsigned long long)server_counters.slept, (unsigned long long)server_counters.preempted,
+              (unsigned long long)client_counters.user_ns, (unsigned long long)client_counters.system_ns,
+              (unsigned long long)server_counters.user_ns, (unsigned long long)server_counters.system_ns);
 }

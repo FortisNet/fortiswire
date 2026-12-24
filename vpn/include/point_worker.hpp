@@ -86,6 +86,9 @@ struct Supervisor {
   // milliseconds of traffic at the observed record rate still fit. Zero
   // keeps the fixed reserve.
   unsigned renewal_headroom_ms = 0;
+  // Experiment A, off by default. Validate each IPv4 exit packet once and
+  // pass proof to the encoder or deliverer, instead of validating twice.
+  bool single_pass = false;
   // Most records taken per socket wakeup, 1 to 8. Four is the default.
   // One restores the scalar loop: one record, then back to the wait.
   unsigned receive_burst = 4;
@@ -420,6 +423,18 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
           if (inbound_budget == 1) skip_adapter = true;
           continue;
         }
+        if (internet && supervisor.single_pass) {
+          // One framing check and one packet check, then deliver the proven bytes.
+          const auto member = single_member(data);
+          const auto view = member.empty() ? Checked() : exit_checked(reverse, member, server);
+          if (!view) {
+            FW_COUNT(in_denied, 1);
+            if (inbound_budget == 1) skip_adapter = true;
+            continue;
+          }
+          deliver_packet(packets, view.packet(), supervisor.traffic);
+          continue;
+        }
         auto inbound = reverse;
         if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
                          !exit_route(inbound, data.subspan(6), server))) {
@@ -470,6 +485,12 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (dual && buf[0] >> 4 == 6) {
           auto record = encode_v6(frame.first(single_header + len), assignment.slot(), !server);
           transmit(record);
+          continue;
+        }
+        if (internet && supervisor.single_pass && !finish_checksum) {
+          const auto view = exit_checked(route, Bytes(buf).first(len), !server);
+          if (!view) { FW_COUNT(out_denied, 1); continue; }
+          transmit(encode_single_checked(frame.first(single_header + len), view));
           continue;
         }
         auto outbound_route = route;

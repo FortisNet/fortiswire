@@ -63,9 +63,11 @@ static uint64_t ns() {
 int main(int argc, char** argv) {
   // gateway_path LABEL up|down|duplex SIZE PACKETS GATEWAY_BURST SLOTS [CLIENT_BURST]
   // The client keeps the scalar loop unless a budget is given for it too.
-  require(argc == 7 || argc == 8,
-          "usage: gateway_path LABEL up|down|duplex SIZE PACKETS GATEWAY_BURST SLOTS [CLIENT_BURST]");
-  const unsigned client_burst = argc == 8 ? integer(argv[7], 8) : 1;
+  // A ninth argument "single" turns on single-pass validation in the gateway only.
+  require(argc >= 7 && argc <= 9,
+          "usage: gateway_path LABEL up|down|duplex SIZE PACKETS GATEWAY_BURST SLOTS [CLIENT_BURST [single]]");
+  const unsigned client_burst = argc >= 8 ? integer(argv[7], 8) : 1;
+  single_pass = argc == 9 && std::string_view(argv[8]) == "single";
   const std::string_view direction = argv[2];
   const size_t size = integer(argv[3], inner_mtu);
   const size_t packets = integer(argv[4], 900000);
@@ -147,6 +149,8 @@ int main(int argc, char** argv) {
     gateway_counters = path_counters;
     gateway_counters.cpu_ns_total = PathCounters::cpu_ns();
     gateway_counters.switches();
+    gateway_counters.user_ns -= uint64_t(before.ru_utime.tv_sec) * 1000000000u + uint64_t(before.ru_utime.tv_usec) * 1000u;
+    gateway_counters.system_ns -= uint64_t(before.ru_stime.tv_sec) * 1000000000u + uint64_t(before.ru_stime.tv_usec) * 1000u;
     gateway_counters.slept -= uint64_t(before.ru_nvcsw);
     gateway_counters.preempted -= uint64_t(before.ru_nivcsw);
   });
@@ -224,7 +228,12 @@ int main(int argc, char** argv) {
               (unsigned long long)gateway_counters.send_dropped,
               (unsigned long long)client_counters.receive_empty, (unsigned long long)gateway_counters.receive_empty);
   // Sleeps and preemptions of the client and gateway threads.
-  std::printf(",%llu,%llu,%llu,%llu\n", (unsigned long long)client_counters.slept,
+  std::printf(",%llu,%llu,%llu,%llu", (unsigned long long)client_counters.slept,
               (unsigned long long)client_counters.preempted, (unsigned long long)gateway_counters.slept,
               (unsigned long long)gateway_counters.preempted);
+  // User and kernel thread time, client first. The gateway thread's own
+  // baseline before the run is subtracted.
+  std::printf(",%llu,%llu,%llu,%llu\n", (unsigned long long)client_counters.user_ns,
+              (unsigned long long)client_counters.system_ns, (unsigned long long)gateway_counters.user_ns,
+              (unsigned long long)gateway_counters.system_ns);
 }

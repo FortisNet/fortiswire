@@ -3,7 +3,7 @@ CXXFLAGS ?= -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread
 CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.hpp tests/*.hpp)
-TESTS = segmented unit receiver renew worker transport mobile stream stress
+TESTS = segmented unit single_pass scheduler compact receiver renew worker transport mobile stream stress
 ifeq ($(shell uname -s),Linux)
 TESTS += roaming
 endif
@@ -13,7 +13,7 @@ all: $(addprefix $(OUT)/,$(TESTS))
 benchmarks: $(addprefix $(OUT)/,$(BENCHES))
 $(OUT):
 	mkdir -p $@
-$(OUT)/unit $(OUT)/control $(OUT)/baseline $(OUT)/batch: LDLIBS =
+$(OUT)/unit $(OUT)/single_pass $(OUT)/scheduler $(OUT)/compact $(OUT)/policy $(OUT)/control $(OUT)/baseline $(OUT)/batch: LDLIBS =
 $(OUT)/crypto: LDLIBS = -lcrypto
 LDLIBS = -lssl -lcrypto
 $(OUT)/%: tests/%.cpp $(HEADERS) | $(OUT)

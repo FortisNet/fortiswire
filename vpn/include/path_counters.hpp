@@ -37,12 +37,17 @@ struct PathCounters {
   uint64_t cpu_ns_total = 0;
   // Times this thread slept and was woken, and times it was preempted. Linux only.
   uint64_t slept = 0, preempted = 0;
+  // Thread time spent in this program's own code and inside the kernel.
+  // The split bounds what a change to user code alone can save.
+  uint64_t user_ns = 0, system_ns = 0;
   void switches() {
 #ifdef __linux__
     rusage usage{};
     if (!getrusage(RUSAGE_THREAD, &usage)) {
       slept = uint64_t(usage.ru_nvcsw);
       preempted = uint64_t(usage.ru_nivcsw);
+      user_ns = uint64_t(usage.ru_utime.tv_sec) * 1000000000u + uint64_t(usage.ru_utime.tv_usec) * 1000u;
+      system_ns = uint64_t(usage.ru_stime.tv_sec) * 1000000000u + uint64_t(usage.ru_stime.tv_usec) * 1000u;
     }
 #endif
   }

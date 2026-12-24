@@ -294,6 +294,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
 #ifdef FW_PATH_COUNTERS
   const PathReport report{"shared-gateway"};
 #endif
+  if (const auto* once = std::getenv("FW_SINGLE_PASS")) single_pass = !std::strcmp(once, "yes");
   // Unset keeps the default of four. FW_RECEIVE_BURST=1 is the off switch.
   // Any value other than 2, 4 or 8 also selects one record per wakeup, so a
   // mistyped setting falls back to the simplest loop.
