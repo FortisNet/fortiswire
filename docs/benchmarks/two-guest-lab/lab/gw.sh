@@ -11,6 +11,7 @@ ip -n be addr add 1.1.1.1/32 dev lo
 ip -n be route add default via 10.9.2.2
 ip route add 1.1.1.1/32 via 10.9.2.1
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
+[ ! -f /work/pmtu-mode ] || ip route add 10.9.3.0/24 via 10.9.1.1
 state=/var/lib/fortis/fortiswire
 mkdir -p /var/lib/fortis && mkdir -m 711 $state && chmod 711 $state
 cp /work/gw/ca.pem /work/gw/server.pem /work/gw/server.key /work/gw/gateway.conf $state/

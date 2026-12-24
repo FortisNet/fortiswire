@@ -62,7 +62,7 @@ Validation happens before any record is processed: `version`, `count`, every `re
 | `outcome` | Send | Receive |
 |---|---|---|
 | 0 `GW_DELIVERED` | datagram queued on the socket | authenticated plaintext in the slot, `length` set |
-| 1 `GW_DROPPED` | sequence consumed, socket refused the datagram (`EAGAIN`, `ENOBUFS`) | not used |
+| 1 `GW_DROPPED` | sequence consumed, socket refused the datagram (`EAGAIN`, `ENOBUFS`, or `EMSGSIZE` when the path is known to carry less) | not used |
 | 2 `GW_REJECTED` | not used | datagram consumed and discarded: malformed, replayed or unauthenticated. The slot holds no data |
 | 3 `GW_EMPTY` | not used | socket had nothing. Always the last processed slot |
 | 4 `GW_FAILED` | sequence consumed, then a hard error: sealing failed, the session expired mid-record, or the socket returned an error other than "full". The worker ends the session | not used |

@@ -1,6 +1,6 @@
-# Two-guest lab: plan phases 0 to 4
+# Two-guest lab: plan phases 0 to 9
 
-24 December 2026. Work through the first phases of the plan for the items in the [optimization index](../../research/optimization-index.md) that had not been tested. Everything ran locally in disposable guests and containers with synthetic traffic and throwaway credentials. Nothing was pushed, signed or deployed. Node OS, Node and the Flutter app are unchanged.
+24 December 2026. Work through the plan for the items in the [optimization index](../../research/optimization-index.md) that had not been tested. Everything ran locally in disposable guests and containers with synthetic traffic and throwaway credentials. Nothing was pushed, signed or deployed. Node OS, Node and the Flutter app are unchanged.
 
 ## What changed in the code
 
@@ -12,6 +12,9 @@
 | Socket batching, `sendmmsg` and `recvmmsg` | userspace record owner, Linux and Android | off | unit test. Gains on loopback, nothing conclusive in this lab |
 | UDP segmentation offload for equal-length records | userspace send path | off | unit test, loopback runs only |
 | Rate-based renewal reserve | client | **on**, 3,000 ms | lead-time benchmark, both directions |
+| A router's "packet too big" report no longer ends a session | client loop, gateway dispatcher, record owner, `kernel/gateway.h` | **on** | old client and gateway end the session 12 to 15 packets into a full-size upload, new ones carry it |
+| Outer datagrams may be fragmented (Don't Fragment cleared) | client and gateway sockets, Linux and Android | **on**, `FW_OUTER_DF=on` keeps the flag | 60 paired runs on three paths, 120 on a normal path |
+| Several dispatcher processes on a managed gateway | `shared_gateway.hpp` | **on**: one per online CPU, at most four. `FW_GATEWAY_WORKERS=1` restores one | 90 paired runs, tests, memory |
 
 ## The lab
 
@@ -175,9 +178,121 @@ On Linux and Android the userspace record owner can now receive up to four datag
 
 Receive coalescing (`UDP_GRO`) and TUN offloads were not started.
 
+## Phase 5. Paths that carry less than a full packet
+
+A record with a full-size inner packet is 1,448 bytes of IPv4. Some paths carry less: tunnels inside tunnels, some mobile networks, PPPoE. Linux sets Don't Fragment (DF) on UDP by default, so a router with a smaller next hop drops the record and sends back an ICMP "fragmentation needed" report. Some networks filter that report, and then the sender is told nothing.
+
+The lab got a router: the client guest's root namespace forwards between the clients, now in a namespace of their own, and the link to the gateway. [cl-path.sh](lab/cl-path.sh) gives the router's next hops a 1,300-byte limit (`small`), and for `blackhole` also discards every ICMP message with a routing rule. Each run sends 5,000 small and 5,000 full-size paced UDP packets up, floods full-size UDP down for a second, then runs TCP up for two seconds ([runs.sh](lab/runs.sh), `mtu`).
+
+**Found first: the report itself ended the session.** On the `small` path the client sent 12 to 15 full-size packets and stopped with `FortisWire link stopped (descriptor lost)`. The kernel raises the ICMP report as a pending error on a connected UDP socket, `poll` returns an error flag, and both loops treated every error flag as the loss of the socket. The gateway did the same for downloads. The report is not authenticated and says only that one datagram was too large, so it must not end a session. Now:
+
+- both loops read the pending error, and if it is "message too long" they clear it and carry on. Any other error still ends the session;
+- a send refused as too long is a lost record, like a send refused by a full socket. This applies to the userspace record owner and to both driver paths. The batch call reports it as `DROPPED`, where it used to report `FAILED` and stop;
+- a receive that returns the same error is an empty read.
+
+**Then: keep the flag or clear it?** Ten shuffled blocks of six cells, 60 runs, none left out, kernel log clean. Raw rows: [path-size.csv](path-size.csv). Table: [path-size.md](path-size.md).
+
+| Path | Outer DF | Runs that delivered the full-size upload | Full-size up, of 5,000 | Down flood, packets/s | Runs where TCP carried data |
+|---|---|---|---|---|---|
+| every hop 1,500 | kept | 10 of 10 | 5,000 | 406,760 | 10 of 10 |
+| every hop 1,500 | cleared | 10 of 10 | 5,000 | 378,966 | 10 of 10 |
+| a 1,300-byte hop that reports | kept | 10 of 10 | 4,999 | 282,610 | 10 of 10 |
+| a 1,300-byte hop that reports | cleared | 10 of 10 | 5,000 | 420,460 | 10 of 10 |
+| a 1,300-byte hop, reports filtered | kept | **0 of 10** | 0 | 0 | **0 of 10** |
+| a 1,300-byte hop, reports filtered | cleared | 10 of 10 | 5,000 | 414,401 | 10 of 10 |
+
+- With the flag kept and the reports filtered, nothing full-size arrives in either direction, in every run. Small packets pass, so the tunnel looks healthy: the handshake completes, a name lookup works, and every TCP transfer stalls. This is the classic path MTU black hole.
+- With the flag kept and the reports delivered, the session now survives. The sender's kernel learns the limit from the first report and fragments at the source from then on. One packet is lost per learning.
+- With the flag cleared, the router fragments and the peer's kernel reassembles. Everything is delivered on all three paths.
+
+**Does clearing the flag cost anything on an ordinary path?** A separate boot on the plain topology, 20 shuffled blocks, 120 runs, none left out. Raw rows: [outer-df.csv](outer-df.csv). Table: [outer-df.md](outer-df.md).
+
+| Traffic | Kept → cleared | Change (95% interval) | Cleared faster in |
+|---|---|---|---|
+| Download flood, 1,420 B | 5,097 → 5,390 Mbit/s | +8.9% (−9.9 to +31.8) | 13 of 20 |
+| TCP upload | 2,547 → 3,007 Mbit/s | +6.7% (−10.2 to +26.7) | 12 of 20 |
+| Upload flood, 1,420 B | 4,125 → 4,607 Mbit/s | +20.6% (−6.9 to +56.3) | 14 of 20 |
+
+Every interval contains zero and no sign test is significant. There is no evidence of a cost.
+
+**Decision: cleared by default.** It never did worse and it turns a connection that silently carries nothing into one that works. `FW_OUTER_DF=on`, or `Supervisor::outer_df = true` in an embedding client, keeps the flag. Apple platforms do not set the flag on UDP, so nothing changes there.
+
+Checks. The `small` path with the flag kept exercises every changed line, in 10 of 10 runs above and again on a kernel with KASAN and UBSAN, with no sanitizer report ([compat-kasan-2.txt](compat-kasan-2.txt)). The driver test passes on both rebuilt kernels ([compat-batch-2.txt](compat-batch-2.txt)), and the new worker still runs on the earlier driver ([compat-base-2.txt](compat-base-2.txt)). [send_pressure.cpp](../../../vpn/tests/send_pressure.cpp) checks that only this one error is forgiven: a refused connection or a hang-up still ends the session.
+
+Limits. Fragmenting doubles the packet count for full-size records on a small path, and a path that drops fragments still loses them, as it did before. The better answer is to learn the path size and lower the inner packet size to fit. Learning it needs probe records, which is a change to the wire format, and was not started. Only an IPv4 outer path was tested: IPv6 routers never fragment.
+
+## Phase 6. Several dispatcher processes
+
+The managed gateway ran every session on one process: one loop over all slots. Under load from several clients that loop is the limit while other CPUs idle.
+
+`fortiswired --gateway` now starts N dispatcher processes. Worker *k* owns the slots whose index is *k* modulo N: it alone listens on their ports, holds their sessions and polls their sockets and adapters, and has its own channel to the parent, which checks that a worker only ever reports its own slots. Nothing is shared between workers and there are no locks. A session never moves between workers. The product pool, which hands a session from one slot to another, always uses one.
+
+Guests with six virtual CPUs, eight active clients on eight slots, ten shuffled blocks, 90 runs, none left out, kernel log clean. Raw rows: [workers.csv](workers.csv). Table: [workers.md](workers.md).
+
+| Traffic | One worker | Two | Change (95% interval) | Four | Change (95% interval) | Whole gateway guest CPU per byte, four |
+|---|---|---|---|---|---|---|
+| TCP upload | 2,703 Mbit/s | 5,275 | **+111%** (+67 to +167), 10 of 10 | 9,224 | **+303%** (+227 to +396), 10 of 10 | −37.5% (−40 to −35) |
+| Upload flood, 1,420 B | 3,699 Mbit/s | 6,574 | **+84%** (+22 to +178), 10 of 10 | 9,581 | **+203%** (+117 to +323), 10 of 10 | −39.0% (−48 to −29) |
+| Upload flood, 64 B | 118 Mbit/s | 189 | **+65%** (+8 to +152), 8 of 10 | 261 | **+152%** (+77 to +258), 10 of 10 | −35.9% (−46 to −24) |
+
+- Throughput scales with workers for as long as there are CPUs: about 2× with two and 2.5× to 4× with four.
+- CPU per byte for the whole guest falls by a third. A busier machine spends less of its time waking idle CPUs and switching.
+- The share between clients stays even for UDP (Jain index 0.96 to 0.99). For TCP with four workers it falls from 1.00 to 0.85: some clients share a worker with a faster neighbour.
+
+**Decision: on by default for managed gateways**, one worker per online CPU, at most four. `FW_GATEWAY_WORKERS=1` restores a single dispatcher and `FW_GATEWAY_WORKERS=N` accepts 1 to 8. A gateway with fewer slots than workers uses one. Checked after the switch on a four-CPU guest ([defaults-workers.txt](defaults-workers.txt)): five processes instead of two, all sessions on batch calls, and in single runs TCP from eight clients at 7,421 Mbit/s against 2,681 with one worker.
+
+| Gateway memory, kB (proportional set size) | One worker | Four workers |
+|---|---|---|
+| 32 slots configured, no session | 6,757 | 9,024 |
+| 8 idle sessions | 7,733 | 10,096 |
+| 32 idle sessions (median of 3) | 9,917 | 12,349 |
+
+Each extra worker costs about 0.76 MB. A session costs about 100 kB either way.
+
+Limits. One client gains nothing: a session lives on one worker. Clients are spread by slot number, not by load. More than four workers was not measured, and neither was x86-64. For downloads the load generators share the gateway guest's CPUs, so only uploads were compared.
+
+## Phase 7. Cache layout and staged processing: not started
+
+The plan gates these on hardware counters for cache misses and branch misses. Neither Apple Virtualization guests nor Docker Desktop expose them, so there is nothing to decide with.
+
+## Phase 8. What header savings would be worth
+
+Arithmetic only, from the record layouts, on the same synthetic packet mixes as the [compact record study](../follow-up/README.md): [byte_model.py](../../../vpn/bench/byte_model.py), [byte-model.csv](byte-model.csv). Outer IPv4 bytes per inner packet. The first two columns reproduce the measured codec exactly.
+
+| Workload | Ordinary | Compact UDP (codec exists, offline) | Same idea for TCP as well | Four packets per record | Per-flow context, assumed |
+|---|---|---|---|---|---|
+| 64-byte datagrams | 119.0 | −15.1% | −15.1% | −33.4% | −24.4% |
+| DNS-like | 165.0 | −10.9% | −10.9% | −24.1% | −17.6% |
+| Voice | 243.0 | −7.4% | −7.4% | −16.4% | −11.9% |
+| QUIC download | 978.3 | −1.8% | −1.8% | −1.8% | −3.0% |
+| TCP download | 1,019.0 | 0% | −1.6% | 0% | −3.5% |
+| Mixed | 762.3 | −1.4% | −2.3% | −2.0% | −4.2% |
+
+For bulk transfers no header scheme saves more than a few percent: the payload dominates. For small packets, sharing one record between several saves more than any header compression, because the 49 bytes of outer header, prefix and tag are the largest fixed cost. The per-flow column assumes 3 bytes for IPv4 and UDP and 8 for IPv4 and TCP, taken as typical steady-state figures for robust header compression, and it would need state on both ends that survives loss. None of this was implemented. All of it changes the wire format.
+
+## Phase 9. Clients
+
+No client code changed, but clients compile the shared headers, so they were rebuilt and tested from the sibling `vpn` checkout, which is unchanged:
+
+| Check | Result |
+|---|---|
+| Apple worker loopback, `tool/test-ios-wire.sh` with `FW_TEST_AEGIS=yes`: signing, MTU in both directions, renewal boundary, adapter promotion, two pinned exits | passed with AEGIS, automatic and ChaCha20 |
+| Android library, NDK 28.2 for arm64, with `-Wall -Wextra` | compiles without a warning |
+| Native library tests and the Flutter FortisWire test, `tool/test-native.sh` | passed, release and debug |
+| Platform key test under AddressSanitizer and UBSan | passed |
+| FortisWire tests under AddressSanitizer and UBSan on macOS: `single_pass scheduler compact renew worker transport mobile stream stress aegis` | passed. This build found a missing `<cerrno>` include, fixed |
+
+`tool/test-ios-wire.sh` needs OpenSSL 3. With Homebrew's OpenSSL 4 as the default it stops on deprecation warnings in the shared headers. It was run with `PKG_CONFIG_PATH` pointing at `openssl@3.5`.
+
+Not done: anything on a phone or an emulator, energy, roaming and failover. The macOS app was not launched.
+
+## Seen in passing: 200 ms more to set up when many clients start at once
+
+The lab client normally reports ready 3 to 5 ms after it reports the gateway's offer. When several clients start in the same instant, some take 200 ms longer, which looks like one lost message and one retry: 2% of single starts, 13% to 21% of sessions when eight start together on four CPUs, about half when 32 do. It was there before any change in this report and is the same with one worker or four. It was not investigated.
+
 ## Not started
 
-Path MTU discovery, TUN offloads, receive coalescing (UDP_GRO), multiqueue and CPU steering, NanoPL stages and vector processing, cache-line layout, NUMA placement, per-flow templates, checksum offload, ROHC, multi-packet aggregation on the exit profile, everything in the client section of the index, io_uring, zero-copy, AF_XDP and Sepia. The reasons are in the plan: several need hardware that is not here, the wire changes need review first, and the locality items are gated on counters this machine cannot provide.
+TUN offloads, receive coalescing (UDP_GRO), path size probing, NUMA placement, per-flow templates, checksum offload, io_uring, zero-copy, AF_XDP and Sepia. Several need hardware that is not here, and the wire changes need review first.
 
 ## Reproduce
 
@@ -191,6 +306,9 @@ docker run --rm --network none -e SANITIZE=0 -v "$PWD/node-os/.deps/linux-6.18.6
 # binaries, RAM disk, launcher, boot: see lab/build-pkg.sh, lab/mk-root.sh and lab/lab2.swift
 swiftc -O lab/lab2.swift -o lab2 && codesign --sign - --entitlements node-os/tools/fortiswire/kernel-lab/guest.entitlements lab2
 ./lab2 kernel/Image ramdisk gateway.log client.log 3300
+# LAB_CPUS=6 ./lab2 ... gives each guest six virtual CPUs (workers run)
+# PMTU=1 sh lab/mk-root.sh "$PWD/lab/matrix-mtu.sh" builds the RAM disk with the router (path-size runs)
 grep -a -E '^(UP|DOWN|TCP|MEM),' gateway.log | tr -d '\r' > rows.csv
 python3 -B fortiswire/vpn/bench/lab2_report.py rows.csv burst 1
+# workers: lab2_report.py workers.csv variant w1. Path size: mtu_report.py path-size.csv df-on
 ```

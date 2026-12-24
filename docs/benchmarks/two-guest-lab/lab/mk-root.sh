@@ -24,9 +24,12 @@ if ! test -f "$K/client-32.pem"; then
 fi
 cd "$K"
 cp ca.pem server.pem server.key "$R/work/gw/"
+# PMTU=1 puts the clients behind a router inside the client guest, on 10.9.3.0/24.
+base=10.9.1; rm -f "$R/work/pmtu-mode"
+if [ "${PMTU:-0}" = 1 ]; then base=10.9.3; touch "$R/work/pmtu-mode"; fi
 conf="exit 10.9.1.2"
 i=1; while [ $i -le 32 ]; do
-  conf="$conf 10.9.1.$((10+i))"
+  conf="$conf $base.$((10+i))"
   id=$(openssl x509 -in client-$i.pem -outform DER | shasum -a 256 | cut -d' ' -f1)
   { echo "grant $i $id"; cat client-$i.pem; } > "$R/work/gw/grant-$i"
   mkdir -p "$R/work/cl/$i"

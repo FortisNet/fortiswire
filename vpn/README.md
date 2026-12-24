@@ -116,10 +116,12 @@ Later additions, all described in the [two-guest lab report](../docs/benchmarks/
 | `Supervisor::send_pressure`, `FW_SEND_PRESSURE` | clients, `fortis-link`, gateway dispatcher | on: a refused send loses one packet and gates the adapter | `false`, `fail` |
 | `FW_GATEWAY_BATCH` | `fortiswired` | on where the driver offers batch calls | `no` |
 | `Supervisor::renewal_headroom_ms` | mobile clients | 3000 | 0 |
+| `FW_GATEWAY_WORKERS` | `fortiswired --gateway` | one dispatcher process per online CPU, at most four | `1` |
+| `Supervisor::outer_df`, `FW_OUTER_DF` | clients, `fortis-link`, gateway, on Linux and Android | off: outer datagrams may be fragmented | `true`, `on` |
 | `Supervisor::socket_batch`, `FW_SOCKET_BATCH` | clients on Linux and Android | 0, off | |
 | `Supervisor::socket_segment`, `FW_SOCKET_GSO` | with socket batching | off | |
 
-New tests: `send_pressure` and `socket_batch` (build with `-DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS` and libaegis), and `tests/gateway_batch_guest.cpp`, which runs as root in a guest against the real driver. New benchmarks: `bench/renewal_load.cpp` for renewal lead time, and `bench/lab_load.cpp` with `bench/lab_client.cpp` for the two-guest lab, reported by `bench/lab2_report.py`.
+New tests: `send_pressure` and `socket_batch` (build with `-DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS` and libaegis), and `tests/gateway_batch_guest.cpp`, which runs as root in a guest against the real driver. A "message too long" socket error, which is how a router's path-size report arrives, costs one record and no longer ends a session. This has no switch. New benchmarks: `bench/mtu_report.py` for the path-size runs, `bench/byte_model.py` for header-saving arithmetic, `bench/renewal_load.cpp` for renewal lead time, and `bench/lab_load.cpp` with `bench/lab_client.cpp` for the two-guest lab, reported by `bench/lab2_report.py`.
 
 On this development Mac the default lab image has no OpenSSL headers. Use `BUILDER=fw-core:local sh vpn/lab.sh test`.
 

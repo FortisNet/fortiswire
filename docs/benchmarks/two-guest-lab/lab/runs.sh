@@ -72,11 +72,43 @@ tcp() {
 
 # mem LABEL ACTIVE : gateway memory with 32 slots configured and ACTIVE idle sessions.
 mem() {
-  start_gateway 4
+  label=$1; count=$2; shift 2
+  start_gateway 4 "$@"
   sleep 0.5
   idle=$(gw_pss)
-  ready=$(C sh /work/cl-start.sh "$2" | tr '\n' ' ')
+  ready=$(C sh /work/cl-start.sh "$count" | tr '\n' ' ')
   sleep 1
-  echo "MEM,$1,$2,$ready,$idle,$(gw_pss),$(pidof fortiswired | wc -w)"
+  echo "MEM,$label,$count,$ready,$idle,$(gw_pss),$(pidof fortiswired | wc -w)"
+  stop_all
+}
+
+# mtu LABEL SCENARIO [environment for both ends...]
+# One client. Small and full-size paced UDP up, a full-size flood down, then TCP up.
+mtu() {
+  label=$1; scenario=$2; shift 2
+  path=$(C sh /work/cl-path.sh "$scenario" | tr '\n' ' ')
+  ip route flush cache
+  start_gateway 4 "$@"
+  started=$(C CLIENT_ENV="$*" sh /work/cl-start.sh 1)
+  ready=$(echo "$started" | grep clients_ready | tr '\n' ' ')
+  B /work/lab_load sink 1.1.1.1 18001 2 >/tmp/s1.out &
+  sleep 0.3
+  small=$(C sh /work/cl-load.sh 1 flood 36 1 5000 | tr '\n' ' ')
+  sleep 1.2
+  B /work/lab_load sink 1.1.1.1 18001 2 >/tmp/s2.out &
+  sleep 0.3
+  large=$(C sh /work/cl-load.sh 1 flood 1392 1 5000 | tr '\n' ' ')
+  sleep 1.2
+  info=$(C sh /work/cl-info.sh | tr '\n' ' ')
+  gwseen=$(ip route get $(C cat /tmp/base).11 | tr '\n,' '  ' | tr -s ' ')
+  gwlog=$(grep -v "IP record\|batch calls\|Private point" /tmp/daemon.log | tail -n 2 | tr '\n,' '  ')
+  B /work/lab_load serve 1.1.1.1 18001 1392 1 >/dev/null &
+  down=$(C sh /work/cl-load.sh 1 pull 2 | tr '\n' ' ')
+  B /work/lab_load tsink 1.1.1.1 18001 5 >/tmp/s3.out &
+  sleep 0.3
+  tcpup=$(C sh /work/cl-load.sh 1 tsend 2 | tr '\n' ' ')
+  sleep 3
+  echo "MTU,$label,$scenario,$*,$ready,small_up=$small/$(cat /tmp/s1.out),large_up=$large/$(cat /tmp/s2.out),large_down=$down,tcp_up=$tcpup/$(cat /tmp/s3.out)"
+  echo "MTUINFO,$label,$scenario,$info,gateway_route=$gwseen,gateway_log=$gwlog"
   stop_all
 }

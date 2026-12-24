@@ -1,0 +1,7 @@
+workload,ordinary,compact-udp,compact-all,agg-2,agg-4,agg-8,stateful
+"dns-like: 70 B query, 150 B answer",165.0,147.0,147.0,138.5,125.2,118.6,136.0
+"voice: 20 ms frames, 160 B payload",243.0,225.0,225.0,216.5,203.2,197.6,214.0
+"game or telemetry: 64 B datagrams",119.0,101.0,101.0,92.5,79.2,72.6,90.0
+"quic download: two 1,350 B data per 70 B ack",978.3,960.3,960.3,960.7,960.7,960.7,949.3
+"tcp download: two 1,420 B data per 52 B ack",1019.0,1019.0,1003.0,1019.0,1019.0,1019.0,983.0
+"mixed: 40% tcp bulk, 30% quic bulk, 15% voice, 15% dns by packets",762.3,751.5,745.1,749.5,746.8,746.8,730.5

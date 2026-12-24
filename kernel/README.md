@@ -18,6 +18,8 @@ The session descriptor also accepts three optional ioctls. `GW_CAPS` reports the
 
 Records are processed one at a time through the session's existing scratch, under the same mutex hold. Each gets its own sequence and tag, its own replay and authentication decision and its own expiry check, and the scratch is cleared after each. Slots below `done` have each consumed exactly one sequence whatever their outcome, and slots from `done` on have consumed none. A request is validated whole before any record is touched. A rejected datagram leaves its slot unwritten, so no unauthenticated plaintext reaches userspace. The [design note](../docs/research/gateway-batch-abi.md) gives the rules and the [lab report](../docs/benchmarks/two-guest-lab/README.md) the tests, including sequence exhaustion and expiry in the middle of a batch and a KASAN and UBSAN boot. Node OS does not vendor this revision yet.
 
+A send the socket refuses because it is full, or because the datagram is larger than the path is known to carry, is reported as dropped: its sequence is spent, the batch continues and the session stays up.
+
 ## Source integrity
 
 The kernel build includes only Makefile, crypto.c, crypto.h, driver.c, gateway.h and upstream.h. It hashes the SHA-256 manifest of those six inputs into kernel.provenance. CI independently checks the manifest and keys its cache on the inputs. The implementation and integration glue are GPL-2.0-only. The one-shot implementation in upstream.h retains the upstream MIT licence.

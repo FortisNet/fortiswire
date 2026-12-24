@@ -171,6 +171,10 @@ These apply to the same two loops as the receive drain and are on by default sin
 
 **Renewal lead time.** A mobile client requests renewal when the records left would last less than three seconds at the rate of the last two seconds, bounded below by the fixed 65,536-record reserve and above by half the key. At low rates this is the fixed reserve. `Supervisor::renewal_headroom_ms = 0` restores the fixed reserve at every rate. No key lifetime, record limit or authorization deadline changed.
 
+**Several dispatchers.** A managed gateway starts one dispatcher process per online CPU, at most four. Worker *k* of N owns the slots whose index is *k* modulo N. It alone listens on their ports, holds their associations and polls their descriptors, and it reports to the parent over its own sequenced channel. The parent accepts a report only for a slot that worker owns. Workers share no state and a session never moves between them. A gateway with fewer slots than workers, and the product pool, which hands a session from one slot to another, use one. `FW_GATEWAY_WORKERS=1` restores a single dispatcher and values up to 8 are accepted.
+
+**Path size.** Client and gateway sockets on Linux and Android set `IP_MTU_DISCOVER` to `IP_PMTUDISC_DONT`, so outer datagrams leave without Don't Fragment and a smaller hop fragments them instead of dropping them. The kernel session inherits the setting from the socket it is given. `FW_OUTER_DF=on` and `Supervisor::outer_df = true` keep the flag. Separately, a pending `EMSGSIZE` on the socket, which is how the kernel delivers a router's ICMP "fragmentation needed" report, is cleared and ignored by both loops, a send that fails with it loses that record, and a receive that fails with it reads nothing. The report is unauthenticated and describes one datagram, so it never ends a session. Every other pending socket error still does.
+
 Measurements, the driver-level tests and the compatibility matrix are in the [two-guest lab report](benchmarks/two-guest-lab/README.md).
 
 ### TUN and queues

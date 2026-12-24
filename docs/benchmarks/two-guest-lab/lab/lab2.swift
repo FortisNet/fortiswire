@@ -23,7 +23,8 @@ final class Guest: NSObject, VZVirtualMachineDelegate {
         net.attachment = VZFileHandleNetworkDeviceAttachment(fileHandle: FileHandle(fileDescriptor: link))
         net.macAddress = VZMACAddress(string: mac)!
         let config = VZVirtualMachineConfiguration()
-        config.cpuCount = 4
+        // LAB_CPUS sets the virtual CPUs of each guest. Four is the default.
+        config.cpuCount = Int(ProcessInfo.processInfo.environment["LAB_CPUS"] ?? "4") ?? 4
         config.memorySize = 2048 * 1024 * 1024
         config.bootLoader = loader
         config.serialPorts = [port]
