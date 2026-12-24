@@ -22,6 +22,6 @@ PY
 )
 COPYFILE_DISABLE=1 tar -czf "$tmp/out.tar.gz" -C "$tmp" SHA256SUMS README.md evidence matrix \
   FortisWire.tex source-index.tex algorithm-sources.tex architecture.tex experiments.tex measurements.tex \
-  performance.tex proofs.tex wireguard-studies.tex crossover.tex receive-drain.tex analyse.py check_models.py \
+  performance.tex proofs.tex wireguard-studies.tex crossover.tex receive-drain.tex later-changes.tex analyse.py check_models.py \
   verify.py quotation-audit.csv fortisnet.pdf fortisshield.pdf fortispreprint.cls googledeepmind.cls
 cp "$tmp/out.tar.gz" FortisWire-source.tar.gz

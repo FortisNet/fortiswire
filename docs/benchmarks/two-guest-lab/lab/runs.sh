@@ -1,6 +1,8 @@
 # Run definitions for the gateway guest. Sourced by matrix.sh.
 # up LABEL BURST ACTIVE SIZE SECONDS [PPS] [PROBE_COUNT] [gateway environment...]
 # Every active client floods UDP to the backend through its own tunnel.
+# wire: packets and bytes this guest has received from and sent to the client guest, Ethernet header included.
+wire() { cat /sys/class/net/eth0/statistics/rx_packets /sys/class/net/eth0/statistics/rx_bytes /sys/class/net/eth0/statistics/tx_packets /sys/class/net/eth0/statistics/tx_bytes | tr '\n' ' '; }
 up() {
   label=$1; burst=$2; active=$3; size=$4; secs=$5; pps=${6:-0}; probe=${7:-0}
   shift 7 2>/dev/null || shift $#
@@ -15,12 +17,14 @@ up() {
   payload=$([ "$size" = mix ] && echo mix || echo $((size-28)))
   rate=$([ "$pps" = 0 ] || echo "$pps")
   pre=$([ "$probe" = 0 ] || echo "PROBE=$probe")
+  w0=$(wire)
   floods=$(C $pre sh /work/cl-load.sh "$active" flood "$payload" "$secs" $rate | tr '\n' ';')
   after=$(cpu)
   sleep 3.6
   sinks=""; n=1; while [ $n -le "$active" ]; do sinks="$sinks$(cat /tmp/sink$n.out);"; n=$((n+1)); done
   echo "UP,$label,$burst,$active,$size,$secs,$pps,$ready,kern=$(kernel_records),$before,$after,$mem|$floods|$sinks"
   echo "INFO,$label,batch_sessions=$(grep -c "kernel batch" /tmp/daemon.log),$setup"
+  echo "NET,$label,$w0,$(wire)"
   [ -z "${SHOW_LOGS:-}" ] || echo "LOGS,$label,client=$(C tail -n 2 /tmp/client1.log | tr '\n' ' '),daemon=$(grep -v "IP record\|batch calls\|Private point" /tmp/daemon.log | tail -n 3 | tr '\n' ' ')"
   stop_all
 }
@@ -39,12 +43,14 @@ down() {
   sleep 0.5
   mem=$(gw_pss); before=$(cpu)
   pre=$([ "$probe" = 0 ] || echo "PROBE=$probe")
+  w0=$(wire)
   pulls=$(C $pre sh /work/cl-load.sh "$active" pull $((secs+1)) | tr '\n' ';')
   after=$(cpu)
   sleep 0.5
   serves=""; n=1; while [ $n -le "$active" ]; do serves="$serves$(cat /tmp/serve$n.out);"; n=$((n+1)); done
   echo "DOWN,$label,$burst,$active,$size,$secs,0,$ready,kern=$(kernel_records),$before,$after,$mem|$pulls|$serves"
   echo "INFO,$label,batch_sessions=$(grep -c "kernel batch" /tmp/daemon.log),$setup"
+  echo "NET,$label,$w0,$(wire)"
   [ -z "${SHOW_LOGS:-}" ] || echo "LOGS,$label,client=$(C tail -n 2 /tmp/client1.log | tr '\n' ' '),daemon=$(grep -v "IP record\|batch calls\|Private point" /tmp/daemon.log | tail -n 3 | tr '\n' ' ')"
   stop_all
 }
@@ -60,12 +66,14 @@ tcp() {
   n=1; while [ $n -le "$active" ]; do B /work/lab_load tsink 1.1.1.1 $((18000+n)) $((secs+3)) >/tmp/sink$n.out & n=$((n+1)); done
   sleep 0.5
   mem=$(gw_pss); before=$(cpu)
+  w0=$(wire)
   sends=$(C sh /work/cl-load.sh "$active" tsend "$secs" | tr '\n' ';')
   after=$(cpu)
   sleep 3.6
   sinks=""; n=1; while [ $n -le "$active" ]; do sinks="$sinks$(cat /tmp/sink$n.out);"; n=$((n+1)); done
   echo "TCP,$label,$burst,$active,tcp,$secs,0,$ready,kern=$(kernel_records),$before,$after,$mem|$sends|$sinks"
   echo "INFO,$label,batch_sessions=$(grep -c "kernel batch" /tmp/daemon.log),$setup"
+  echo "NET,$label,$w0,$(wire)"
   [ -z "${SHOW_LOGS:-}" ] || echo "LOGS,$label,client=$(C tail -n 2 /tmp/client1.log | tr '\n' ' '),daemon=$(grep -v "IP record\|batch calls\|Private point" /tmp/daemon.log | tail -n 3 | tr '\n' ' ')"
   stop_all
 }

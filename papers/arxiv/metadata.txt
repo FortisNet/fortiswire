@@ -16,7 +16,7 @@ In separate LinuxKit burst tests, the app delivered 2.03 to 3.87 times the media
 The reported rates are medians of three local trials per workload. They do not predict internet speeds.
 
 Comments
-24 pages, 7 figures, 14 tables. Project page: https://vpn.fortisnet.io
+25 pages, 7 figures, 15 tables. Project page: https://vpn.fortisnet.io
 
 Suggested primary category
 cs.NI (Networking and Internet Architecture)

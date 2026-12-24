@@ -527,6 +527,7 @@ The size sweep in Section 17 changes the packet limit while holding the AEGIS pa
 \input{wireguard-studies}
 \input{crossover}
 \input{receive-drain}
+\input{later-changes}
 
 \section{Reproducibility}
 The published scripts generate the quantitative comparisons. Tables 1--5 and 9 show the app in 42 LinuxKit trials and the kernel in a separate ARM64 study. Each kernel comparison uses the WireGuard boot with the same workload and repetition. The 36 boots cover three implementations, four workloads and three repetitions. The summary includes all three implementations. Sections 17--19 report separate experiments on the same host, and Tables 6--8 come from 63 packet trials, 18 session runs and 12 registry timings. A fresh experiment samples a different scheduler and host state, so new trials belong beside these ranges and not inside them. The last page describes the ARM64 study.
@@ -599,6 +600,10 @@ The research quotations in Sections 21 and 22 refer to the linked editions in th
 \bibitem{tails} J. Li, N. K. Sharma, D. R. K. Ports and S. D. Gribble. \href{https://doi.org/10.1145/2670979.2670988}{Tales of the Tail: Hardware, OS, and Application-level Sources of Tail Latency}. ACM Symposium on Cloud Computing, 2014.
 \bibitem{amdahl} G. M. Amdahl. \href{https://doi.org/10.1145/1465482.1465560}{Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities}. AFIPS Spring Joint Computer Conference, 1967.
 \bibitem{nonparam} M. Hollander, D. A. Wolfe and E. Chicken. Nonparametric Statistical Methods, third edition. Wiley, 2014. Sign test and distribution-free intervals for the median.
+\bibitem{pmtu} J. Mogul and S. Deering. \href{https://www.rfc-editor.org/rfc/rfc1191}{Path MTU Discovery}. RFC 1191, 1990.
+\bibitem{blackhole} K. Lahey. \href{https://www.rfc-editor.org/rfc/rfc2923}{TCP Problems with Path MTU Discovery}. RFC 2923, 2000. Section 2.1 describes the black hole.
+\bibitem{scaling} Linux kernel documentation. \href{https://docs.kernel.org/networking/scaling.html}{Scaling in the Linux Networking Stack}. Receive-side scaling and packet steering.
+\bibitem{sslerror} OpenSSL. \href{https://docs.openssl.org/3.5/man3/SSL_get_error/}{SSL\_get\_error}. Manual page, version 3.5. The error queue must be empty before the I/O operation.
 \end{thebibliography}}
 \pdfbookmark[1]{Availability and disclosures}{disclosures}
 \input{source-index}

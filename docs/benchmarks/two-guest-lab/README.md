@@ -1,4 +1,4 @@
-# Two-guest lab: plan phases 0 to 9
+# Two-guest lab: plan phases 0 to 10
 
 24 December 2026. Work through the plan for the items in the [optimization index](../../research/optimization-index.md) that had not been tested. Everything ran locally in disposable guests and containers with synthetic traffic and throwaway credentials. Nothing was pushed, signed or deployed. Node OS, Node and the Flutter app are unchanged.
 
@@ -15,6 +15,8 @@
 | A router's "packet too big" report no longer ends a session | client loop, gateway dispatcher, record owner, `kernel/gateway.h` | **on** | old client and gateway end the session 12 to 15 packets into a full-size upload, new ones carry it |
 | Outer datagrams may be fragmented (Don't Fragment cleared) | client and gateway sockets, Linux and Android | **on**, `FW_OUTER_DF=on` keeps the flag | 60 paired runs on three paths, 120 on a normal path |
 | Several dispatcher processes on a managed gateway | `shared_gateway.hpp` | **on**: one per online CPU, at most four. `FW_GATEWAY_WORKERS=1` restores one | 90 paired runs, tests, memory |
+| The OpenSSL error queue is cleared only before an OpenSSL I/O call, no longer for every record | `session.hpp`, so every client and the gateway's scalar calls | **on**. Building with `-DFW_CLEAR_ERRORS_PER_RECORD` restores the old order | cache simulator, 100 paired loopback runs, tests |
+| Shared records: packets that are waiting together travel in one record | client loop, gateway dispatcher, `exit_route.hpp` | off. `FW_AGGREGATE=4` on the gateway and `Supervisor::aggregate = 4` in the client, both or neither | unit test, memory checker, 180 paired lab runs, 100 loopback runs |
 
 ## The lab
 
@@ -251,9 +253,48 @@ Each extra worker costs about 0.76 MB. A session costs about 100 kB either way.
 
 Limits. One client gains nothing: a session lives on one worker. Clients are spread by slot number, not by load. More than four workers was not measured, and neither was x86-64. For downloads the load generators share the gateway guest's CPUs, so only uploads were compared.
 
-## Phase 7. Cache layout and staged processing: not started
+## Phase 7. Cache layout and staged processing
 
-The plan gates these on hardware counters for cache misses and branch misses. Neither Apple Virtualization guests nor Docker Desktop expose them, so there is nothing to decide with.
+The plan gated these on hardware counters for cache misses and branch misses. Neither Apple Virtualization guests nor Docker Desktop expose them: opening a cycle or cache-miss counter fails in both. Two substitutes were used. A cache and branch simulator (Valgrind's cachegrind) runs the real user code and counts instructions, cache misses and branch misses exactly, but sees nothing of the kernel. And the driver got timers of its own for an experiment inside the kernel.
+
+**What the simulator shows.** [gateway_cache.cpp](../../../vpn/bench/gateway_cache.cpp) runs the gateway's own functions (`drain`, `handle`, `transmit`, `outbound`) with a local socket in place of the driver, and separately the userspace record path a client runs. Simulated caches: 32 kB first-level instruction and data caches and a 1 MiB second level, as on a common server core. Per packet, first column as the code was ([cache-sim.csv](cache-sim.csv)):
+
+| Code | Sessions | Instructions | Instruction cache misses | Data cache misses, first level | Misses that leave the second level | Branch misses |
+|---|---|---|---|---|---|---|
+| Gateway, record to adapter | 1 | 3,220 | 0.005 | 0.003 | 0.003 | 5.4 |
+| Gateway, record to adapter | 32 | 3,432 | 0.005 | 2.8 | 0.02 | 6.2 |
+| Gateway, adapter to record | 32 | 2,525 | 0.004 | 3.5 | 0.02 | 4.3 |
+| Client, send and receive, 1,420 B | 1 | 10,030 | 0.08 | 0.06 | 0.06 | 8.1 |
+| Client, send and receive, 64 B | 1 | 6,006 | 0.08 | 0.04 | 0.04 | 5.1 |
+
+- **Instruction cache: nothing to win.** The whole per-packet path fits in the first-level cache and misses once in 200 packets. Separating hot from cold code, or running packets through stages to keep code in cache, addresses a problem this user code does not have.
+- **Data layout: at most 0.6%.** One session never misses. With 32 sessions taking turns every four packets there are about three misses per packet, all served by the second-level cache. At about 14 cycles each that is some 16 ns of a 2,600 ns packet. With four dispatchers a worker holds eight sessions, not 32.
+- **Where the instructions went.** By function, more than half of the gateway's instructions and a quarter to a half of the client's were not packet work. They were `ERR_clear_error`, which OpenSSL needs before an I/O call so that `SSL_get_error` can judge the result. It walks all 16 slots of the thread's error queue, about 1,400 instructions and five branch misses, and it ran before every record sent and received, also when the record never goes near OpenSSL.
+
+**Fixed: clear the error queue only where OpenSSL is called.** With AEGIS records the send and receive paths make no OpenSSL I/O call, so the clearing moved to just before `SSL_read` and `SSL_write`, where it is needed and still happens every time. Nothing else changed. Simulator, same runs after the change:
+
+| Code | Instructions per packet | Branch misses per packet |
+|---|---|---|
+| Gateway, record to adapter, 32 sessions | 3,432 → 1,592 (−54%) | 6.2 → 1.0 |
+| Gateway, adapter to record, 32 sessions | 2,525 → 1,131 (−55%) | 4.3 → 0.3 |
+| Client, send and receive, 1,420 B | 10,030 → 7,250 (−28%) | 8.1 → 2.1 |
+| Client, send and receive, 64 B | 6,006 → 3,226 (−46%) | 5.1 → 0.1 |
+
+In real time, on the loop that phones and Macs embed: two `transfer()` workers over UDP loopback with AEGIS records ([path.cpp](../../../vpn/bench/path.cpp)), old order against new, ten shuffled blocks, 100 runs, none failed. Raw rows: [err-queue.csv](err-queue.csv). Table: [err-queue.md](err-queue.md).
+
+| Traffic | CPU per packet, both workers, user and kernel | Change (95% interval) | Lower in | Packets per second |
+|---|---|---|---|---|
+| Download, 64 B | 3,069 → 2,570 ns | **−15.2%** (−18.0 to −12.3) | 10 of 10 | +16.3% (+12.7 to +20.0) |
+| Upload, 64 B | 3,128 → 2,632 ns | **−14.2%** (−17.0 to −11.3) | 10 of 10 | +15.3% (+11.4 to +19.3) |
+| Download, 1,420 B | 3,778 → 3,378 ns | **−10.3%** (−13.7 to −6.7) | 10 of 10 | +11.8% (+7.4 to +16.4) |
+| Both ways, 1,420 B | 5,738 → 5,218 ns | **−9.5%** (−13.1 to −5.8) | 10 of 10 | +10.6% (+6.2 to +15.1) |
+| Upload, 1,420 B | 3,651 → 3,365 ns | **−6.8%** (−10.7 to −2.8) | 9 of 10 | +6.6% (+1.8 to +11.5) |
+
+User time alone fell by 18% to 32%. This is a removal of repeated work, not a feature, so it is simply on. `-DFW_CLEAR_ERRORS_PER_RECORD` builds the old order for comparison. The test suite passes with the new order, the socket batching test with both, and the Apple worker loopback test in the app checkout passes against the changed headers. The managed gateway gains little: with the driver's batch calls it already made no such call per record. It gains on the scalar calls it uses with an older driver. Limits: loopback on one kernel, arm64, no phone.
+
+**Measured and not adopted.** Running a batch call in three stages over all its records (copy, cipher, socket), the idea of the NanoPL paper, was built as an experimental copy of the driver and compared in 120 paired runs. No case was reliably faster, TCP throughput with eight clients changed by −0.7% (−3.8 to +2.6), and it needs 23 kB more memory per session. The driver is unchanged.
+
+Not tested: cache behaviour inside the kernel, which the simulator cannot see, and any of this on x86-64.
 
 ## Phase 8. What header savings would be worth
 
@@ -268,7 +309,50 @@ Arithmetic only, from the record layouts, on the same synthetic packet mixes as 
 | TCP download | 1,019.0 | 0% | −1.6% | 0% | −3.5% |
 | Mixed | 762.3 | −1.4% | −2.3% | −2.0% | −4.2% |
 
-For bulk transfers no header scheme saves more than a few percent: the payload dominates. For small packets, sharing one record between several saves more than any header compression, because the 49 bytes of outer header, prefix and tag are the largest fixed cost. The per-flow column assumes 3 bytes for IPv4 and UDP and 8 for IPv4 and TCP, taken as typical steady-state figures for robust header compression, and it would need state on both ends that survives loss. None of this was implemented. All of it changes the wire format.
+For bulk transfers no header scheme saves more than a few percent: the payload dominates. For small packets, sharing one record between several saves more than any header compression, because the 49 bytes of outer header, prefix and tag are the largest fixed cost. The per-flow column assumes 3 bytes for IPv4 and UDP and 8 for IPv4 and TCP, taken as typical steady-state figures for robust header compression, and it would need state on both ends that survives loss. The header schemes were not implemented. Sharing a record was, as an experiment.
+
+**Tested: shared records.** The record container in the [specification](../../protocol/specification.md) already carries several packets: a four-byte header, then a two-byte length before each packet. Exit mode, which customers use, allows exactly one. The experiment lets a sender put up to four IPv4 packets that are waiting in the same turn into one record, and lets a receiver accept such a record. Nothing ever waits for a record to fill. Every packet in a record passes the same checks as a packet that travels alone, and all pass before any is delivered. A record with one packet is byte for byte what is sent today. The cipher, sequence, replay window and expiry are untouched: they act on records. Trial and translated sessions, IPv6 packets and product-pool sessions keep one packet per record.
+
+Two guests, kernel driver on the gateway, four dispatchers, both ends switched together, ten shuffled blocks of 18 cells, 180 runs, none left out, kernel log clean. Raw rows: [shared-records.csv](shared-records.csv). Table: [shared-records.md](shared-records.md). The link's packet and byte counters were read around each run.
+
+| Traffic | Packets per second, off → shared | Change (95% interval) | Faster in | Datagrams per delivered packet | Whole gateway guest CPU per packet |
+|---|---|---|---|---|---|
+| Download flood, 64 B, 1 client | 428,289 → 792,592 | **+114%** (+54 to +198) | 10 of 10 | 1.27 → 0.25 | **−53%** (−67 to −32) |
+| Upload flood, 64 B, 8 clients | 555,235 → 1,007,966 | **+81%** (+67 to +95) | 10 of 10 | 1.36 → 0.37 | **−38%** (−39 to −36) |
+| Upload flood, mixed sizes, 1 client | 450,758 → 633,840 | **+70%** (+12 to +158) | 9 of 10 | 1.49 → 0.63 | **−33%** (−44 to −21) |
+| Upload flood, 64 B, 1 client | 521,713 → 845,610 | +55% (+0.2 to +140) | 8 of 10 | 1.28 → 0.34 | **−33%** (−46 to −17) |
+| Upload flood, 1,420 B, 1 client | 393,018 → 391,364 | +16% (−21 to +71) | 6 of 10 | 1.48 → 1.48 | −7% (−22 to +11) |
+| Download flood, 1,420 B, 1 client | 274,333 → 392,732 | +23% (−21 to +91) | 8 of 10 | 1.82 → 1.16 | −17% (−50 to +37) |
+| Paced upload, 64 B, 20,000 packets/s | 20,003 → 20,003 | none, by design | | 1.01 → 0.38 | +0.4% (−5.0 to +6.2) |
+
+| TCP upload | Mbit/s, off → shared | Change (95% interval) | Faster in | Acknowledgement datagrams | Whole gateway guest CPU per byte |
+|---|---|---|---|---|---|
+| 8 clients | 7,347 → 7,734 | **+4.2%** (+1.9 to +6.5) | 9 of 10 | −54% (−58 to −51) | −3.5% (−5.7 to −1.2) |
+| 1 client | 2,138 → 2,787 | +3.9% (−22 to +38) | 6 of 10 | −39% (−52 to −23) | −2.5% (−18 to +15) |
+
+- **Small packets: about twice the packets through the same gateway.** A flood of 64-byte packets takes a quarter to a third as many datagrams, and the gateway spends a third to a half less CPU on each packet. Above one datagram per delivered packet means some were dropped on the way: these are floods.
+- **Bytes on the wire.** At a paced 20,000 packets a second, with no loss, a 64-byte packet costs 119.8 outer bytes alone and 86.7 shared, **−27.7%** (−28.3 to −27.1). The model above says −33.4% when every record carries four. Here a record carried 2.6 on average.
+- **Full-size packets cannot share, and pay nothing measurable.** Both intervals contain zero. The loopback runs below bound the cost more tightly.
+- **TCP.** A download's acknowledgements, or here an upload's, are the small packets of real traffic. Half of the acknowledgement datagrams disappear and throughput rises 4% with eight clients.
+- **Delay.** The timed request and reply at 20,000 packets a second: p99 0.39 ms off, 0.27 ms shared. Not worse.
+
+Two user-space workers over loopback, the loop a phone runs at both ends, ten shuffled blocks, 100 runs ([shared-records-loopback.csv](shared-records-loopback.csv)):
+
+| Traffic | Packets per second | Change (95% interval) | Faster in | CPU per delivered packet, both workers |
+|---|---|---|---|---|
+| Both ways, 64 B | 484,000 → 906,000 | **+89%** (+74 to +106) | 10 of 10 | **−49%** (−53 to −45) |
+| Download, 64 B | 759,000 → 1,188,000 | **+58%** (+45 to +72) | 10 of 10 | **−45%** (−47 to −43) |
+| Upload, 64 B | 761,000 → 1,155,000 | **+50%** (+30 to +73) | 10 of 10 | **−43%** (−48 to −38) |
+| Download, 1,420 B | 604,000 → 609,000 | +1.0% (−1.2 to +3.2) | 7 of 10 | −1.5% (−3.5 to +0.7) |
+| Upload, 1,420 B | 605,000 → 606,000 | 0.0% (−1.3 to +1.4) | 6 of 10 | 0.0% (−1.2 to +1.3) |
+
+**What it costs.** A lost record loses every packet in it. In these open-loop floods the sender became cheaper than the receiver, the receiver's socket overflowed more often, and the share of offered 64-byte packets that did not arrive rose from 0.1% to 2.5% without sharing to 9% to 16% with it, while delivered packets per second still rose by half or more. A paced or TCP sender does not overrun the receiver that way, but on a lossy path one loss now costs up to four small packets.
+
+**An old peer refuses shared records.** With the client switched on and the gateway not, one packet of 2.7 million arrived ([shared-records-old-peer.txt](shared-records-old-peer.txt)). That is the rule working: exit mode accepts one packet per record. So this cannot be turned on by one side.
+
+**Decision: it passes the performance gates and stays off.** It departs from the exit profile in the specification, so it needs a new negotiated profile name and a protocol review before any peer may send it. Until then `FW_AGGREGATE=4` on a gateway and `Supervisor::aggregate = 4` in a client are for the lab. Checks: [aggregate.cpp](../../../vpn/tests/aggregate.cpp) covers every boundary of the builder and every refusal of the parser, including one bad packet refusing the whole record. The sharing loop ran clean under Valgrind's memory checker and the test under AddressSanitizer and UBSan. After the last source change both binaries were rebuilt and nine single runs repeated in the two guests, with and without sharing: every session came up and the kernel log stayed clean ([final-check.txt](final-check.txt)). Single runs in this lab are not comparisons: one of them fell in the slow group described under phase 0.
+
+Not tested: IPv6 packets in a shared record (they travel alone), product-pool and trial sessions (excluded), real loss, a phone.
 
 ## Phase 9. Clients
 
@@ -286,13 +370,22 @@ No client code changed, but clients compile the shared headers, so they were reb
 
 Not done: anything on a phone or an emulator, energy, roaming and failover. The macOS app was not launched.
 
+## Phase 10. Other ways into the kernel: nothing adopted
+
+The remaining per-packet system calls were measured in isolation through each deferred interface, ten paired rounds each, in a container without a network. Nothing was built into FortisWire.
+
+- **io_uring** saves 17% to 33% of an adapter or UDP call when eight are submitted together and costs 20% to 39% more one at a time. Projected onto the gateway that is about 3% of its time per packet, below the gate.
+- **Zero-copy sends** are 20% to 31% slower for records of this size.
+- **AF_XDP** transmit in copy mode costs a third of a UDP send, because it skips routing, firewall hooks and queueing that a gateway relies on. Receive and the zero-copy mode need hardware that is not here.
+- **Sepia** needs a bare-metal Intel host.
+
 ## Seen in passing: 200 ms more to set up when many clients start at once
 
 The lab client normally reports ready 3 to 5 ms after it reports the gateway's offer. When several clients start in the same instant, some take 200 ms longer, which looks like one lost message and one retry: 2% of single starts, 13% to 21% of sessions when eight start together on four CPUs, about half when 32 do. It was there before any change in this report and is the same with one worker or four. It was not investigated.
 
 ## Not started
 
-TUN offloads, receive coalescing (UDP_GRO), path size probing, NUMA placement, per-flow templates, checksum offload, io_uring, zero-copy, AF_XDP and Sepia. Several need hardware that is not here, and the wire changes need review first.
+TUN offloads, receive coalescing (UDP_GRO), path size probing, NUMA placement, per-flow templates, checksum offload, io_uring inside the dispatcher, AF_XDP receive and zero-copy modes, and Sepia. Several need hardware that is not here, and the wire changes need review first.
 
 ## Reproduce
 
@@ -311,4 +404,15 @@ swiftc -O lab/lab2.swift -o lab2 && codesign --sign - --entitlements node-os/too
 grep -a -E '^(UP|DOWN|TCP|MEM),' gateway.log | tr -d '\r' > rows.csv
 python3 -B fortiswire/vpn/bench/lab2_report.py rows.csv burst 1
 # workers: lab2_report.py workers.csv variant w1. Path size: mtu_report.py path-size.csv df-on
+# shared records: matrix-shared.sh on the ordinary kernel, then agg_report.py shared-records.csv
+```
+
+The parts that need no guest run in a container with Valgrind and liburing added to the build image (`apk add valgrind valgrind-dev`), from `fortiswire/vpn`:
+
+```sh
+make OUT=/out AEGIS_DIR=/aegis CXXFLAGS="-std=c++20 -O2 -g -pthread" /out/gateway_cache /out/aggregate
+sh lab/cache-sim.sh                                   # cachegrind, no privileges, no network
+sh lab/matrix-err-queue.sh > err-queue.csv            # path built twice, with and without -DFW_CLEAR_ERRORS_PER_RECORD
+sh lab/matrix-shared-loopback.sh > shared.csv         # path ... share
+python3 -B bench/err_queue_report.py err-queue.csv
 ```

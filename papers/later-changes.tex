@@ -1,0 +1,51 @@
+\pdfbookmark[1]{Later changes}{later}
+\section*{Seven later changes on the deployed path}
+\lead{After the receive drain, seven further changes were switched on in the client loop and the managed gateway. Four dispatcher processes carried 2.5 to four times the traffic of one, a client spends 7\% to 15\% less processor time per packet, and a connection that silently carried nothing on a narrow path now works.}
+
+\subsection*{The test and its arithmetic}
+The measurements come from a lab of two separate virtual machines joined by one private link. One runs the managed gateway with the kernel driver and real TUN adapters, the other up to 32 clients. Sender and receiver therefore do not share a kernel, which removes the loopback effect described above. Every comparison ran in ten randomised blocks, and each block ran each variant once, so a comparison has $n=10$ paired ratios $r_i$ of the new variant to the old~\cite{jain}.
+
+Two statistics are reported. Ratios multiply, so their logarithms $x_i=\ln r_i$ are averaged. With mean $\bar x$ and standard deviation $s$ of the $x_i$, the estimated change and its 95\% interval are
+\begin{equation}
+ e^{\bar x}-1,\qquad \exp\!\Bigl(\bar x\pm t_{n-1}\frac{s}{\sqrt n}\Bigr)-1,\qquad t_9=2.262 .
+\end{equation}
+The sign test makes no assumption about the distribution~\cite{nonparam}. If a change did nothing, each block would favour either variant with probability one half, and seeing at most $k$ blocks against the majority has two-sided probability
+\begin{equation}
+ p=2^{1-n}\sum_{i=0}^{k}\binom{n}{i},
+\end{equation}
+which is 0.002 for ten of ten, 0.021 for nine and 0.109 for eight. A change is called established here only when the interval excludes zero and $p<0.05$. The link is virtual and single runs fall into fast and slow groups, so some intervals are wide. Those cases are reported as they are.
+
+\begin{table*}[tp]\phantomsection\label{later}\captext{Table 15.}{Changes on by default since the receive drain. Throughput and processor time are paired changes with 95\% intervals over ten blocks. CPU per packet in the last row is both workers, user and kernel.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}>{\raggedright\arraybackslash}p{.23\linewidth}>{\raggedright\arraybackslash}p{.25\linewidth}>{\raggedright\arraybackslash}p{.30\linewidth}>{\raggedleft\arraybackslash}p{.12\linewidth}@{}}
+\toprule
+\textbf{Change}&\textbf{Problem it removes}&\textbf{Measured}&\textbf{Blocks won}\\\midrule
+A refused send costs one packet&The session ended at the first refusal by a full socket&95 packets before, 582,967 in 2.0\,s after&every run\\
+Batched driver calls, up to eight records per entry&One kernel entry per record&TCP, 8 clients $+22\%$ ($+4$ to $+44$). Download, 64\,B $+26\%$ ($+13$ to $+41$)&9 of 10 each\\
+Renewal requested by record rate&0.30\,s of warning at full rate, less than a session takes to set up&2.44\,s of warning (2.40 to 2.46)&every run\\
+Up to four dispatcher processes&One process served every session&TCP $+303\%$ ($+227$ to $+396$). Upload, 1,420\,B $+203\%$ ($+117$ to $+323$)&10 of 10 each\\
+Outer packets may be fragmented&A narrow hop that hides its reports delivered nothing&Full-size delivery in 0 of 10 runs before, 10 of 10 after&10 of 10\\
+A router's size report costs one packet&The report ended the session after 12 to 15 packets&4,999 of 5,000 delivered&every run\\
+OpenSSL's error queue cleared only before OpenSSL calls&Cleared for every record, a quarter to a half of a client's instructions&CPU per packet $-6.8\%$ to $-15.2\%$, throughput $+6.6\%$ to $+16.3\%$&10 of 10 in four of five cases\\
+\bottomrule\end{tabular*}}\end{table*}
+
+\subsection*{Why each one helps}
+\emph{Refused sends and size reports.} On loopback a UDP send is never refused, so the first of these could not be seen on one machine. Across a real device the client read packets faster than the device took them, the send returned ``try again'', and the loop treated that as fatal. A refused send is now a lost record whose sequence number is spent and never reused, and the loop stops reading its adapter until the socket has room. The same reasoning applies to the report a router sends when a packet is too large for the next hop~\cite{pmtu}: it arrives as a pending socket error, it is not authenticated, and it says only that one datagram was dropped.
+
+\emph{Batched driver calls.} Entering the kernel has a fixed cost $c$ per call~\cite{flexsc}. Handling $b$ records per entry lowers the cost per record from $c+w$ to $c/b+w$, where $w$ is the work a record needs in any case. The gain is therefore largest for small packets, where $w$ is small, and across the seven traffic shapes batching won 53 of 70 paired blocks. Under no effect the number of wins is binomial with mean 35 and standard deviation $\sqrt{70}/2=4.2$, so 53 lies 4.3 standard deviations out, a two-sided probability of about $2\cdot10^{-5}$.
+
+\emph{Renewal lead time.} One key allows $2^{20}$ records. A client that asks for a new session when a fixed reserve $R$ is left gets a warning of $R/\lambda$ seconds at $\lambda$ records per second: $65{,}536/211{,}000=0.31$\,s at the full rate of the lab, against 0.21\,s to set a session up before any network delay. Asking when $\min(3\lambda,\,2^{19})$ records are left gives $\min(3,\;2^{19}/\lambda)=2.48$\,s. The measured values were 0.30 and 2.44\,s.
+
+\emph{Several dispatchers.} With $N$ independent processes and at least $N$ busy clients the ideal speed-up is $N$, as in receive-side scaling~\cite{scaling}. Each process owns the slots whose index is its own number modulo $N$, so nothing is shared and no lock is needed. Measured with eight clients, two processes gave 1.7 to 2.1 times one and four gave 2.5 to 4.0 times, with 36\% to 39\% less processor time per byte for the whole gateway. A single client gains nothing, because a session lives on one process.
+
+\emph{Fragmentation.} Linux marks UDP datagrams ``do not fragment''. A hop that carries less than 1,448 bytes then drops full-size records, and if its report is filtered the sender never learns why: small packets pass, the tunnel looks healthy and every transfer stalls~\cite{blackhole}. With the mark cleared the router splits the datagram and the receiving kernel joins it again. Full-size packets arrived in none of ten runs with the mark and in all ten without. If the mark made no difference, a split this complete among 20 runs would have probability $2/\binom{20}{10}\approx10^{-5}$ by Fisher's exact test. On an ordinary path 120 paired runs showed no cost: every interval contained zero.
+
+\emph{The error queue.} OpenSSL judges an I/O call by a per-thread error queue, which must be emptied first~\cite{sslerror}. The loop emptied it before every record, although with AEGIS-128L records neither sending nor receiving calls OpenSSL. A cache and branch simulator counted 10,030 instructions per 1,420-byte packet in the client's send and receive path before the change and 7,250 after, and 6,006 and 3,226 for 64-byte packets. Amdahl's law~\cite{amdahl} predicts the effect on the whole worker: user code was about a third of its time, $u\approx0.33$, and lost a fraction $f$ between 0.18 and 0.32 of that, so the expected saving is $uf$, 6\% to 11\%. The measured saving over 100 paired loopback runs was 6.8\% to 15.2\%, and it is slightly above the prediction because the split between user and kernel time is itself sampled.
+
+\subsection*{Implemented and switched off: shared records}
+The record container can hold several packets, but the exit profile customers use allows one. An experimental switch lets packets that are already waiting share a record, up to four, without ever waiting for more. A record with $k$ packets of 64 bytes occupies
+\begin{equation}
+ B(k)=\frac{49+4+66k}{k}\ \text{bytes per packet},
+\end{equation}
+where 49 bytes are the outer headers, prefix and tag, four the record header and two the length before each packet. $B(1)$ is 119 bytes and $B(4)$ is 79.3, a saving of 33\%. At a paced 20,000 packets per second the lab measured 2.63 packets per record and 86.7 bytes per packet. The formula gives 86.2. Processor time follows the same shape, $T(k)=a+b/k$ with $b$ the cost of a record: at four packets per record the gateway spent 53\% less per packet ($-67$ to $-32$), so about 70\% of the cost of a small packet belonged to its record. Through the gateway that was 55\% to 114\% more 64-byte packets per second, ten of ten blocks in the two cases with the narrowest intervals, and no measurable change for full-size packets ($0.0\%$, $-1.3$ to $+1.4$ on loopback). The price is the clumped loss derived in Section~\ref{sec:packing}: a lost record now loses up to four packets. A peer without the switch refuses such records, so it remains off until the protocol can negotiate it.
+
+\note{All seven changes in Table 15 are on by default and each has a switch that restores the old behaviour, listed in the repository's \href{https://github.com/FortisNet/fortiswire/tree/main/docs/benchmarks/two-guest-lab}{lab report} with the raw rows. The evidence is from one ARM64 laptop with virtual machines and a virtual link. Phones, x86-64 gateways, physical network cards, real loss and energy were not measured.}
