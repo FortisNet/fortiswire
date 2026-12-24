@@ -153,6 +153,14 @@ Set `FW_RECEIVE_BURST=1` on the gateway, or `Supervisor::receive_burst = 1` in a
 
 The [receive drain guide](docs/receive-drain.md) explains all of this step by step for readers new to networking. Raw data, methods and the fitted tables are in the [client loop study](docs/benchmarks/path-drain/README.md) and the [kernel gateway study](docs/benchmarks/gateway-drain/README.md). `python3 -B vpn/bench/drain_model.py` recomputes the model and the tests from the raw rows.
 
+### Sessions that survive a full socket, and fewer driver entries
+
+Three further changes are on by default. They were tested in a lab of two separate guests joined by a private virtual link, with a managed gateway, kernel records and real TUN devices. The full account is in the [two-guest lab report](docs/benchmarks/two-guest-lab/README.md).
+
+- **A refused send no longer ends a client session.** Across a real network device a client that read packets faster than the device took them ended its own session at the first refused send: 95 packets into a flood. A refused send is now a lost packet, and the client stops reading its adapter until the socket has room. The same client then carried the whole flood. `Supervisor::send_pressure = false` restores the old rule.
+- **Batched gateway calls into the kernel driver.** The gateway seals and opens up to eight records per driver entry instead of one. Against the receive drain alone it was faster in 53 of 70 paired runs: +22% for TCP uploads from eight clients, +26% for small-packet downloads, and 7% to 25% less CPU per byte for the whole gateway where the difference was significant. An older driver refuses the capability probe and the gateway keeps the single-record calls, so old and new pair in every combination. Node OS vendors the earlier driver today, so its gateways gain this only once the new driver is vendored. `FW_GATEWAY_BATCH=no` turns it off.
+- **Renewal that keeps up with fast transfers.** One key allows 2²⁰ records, which a fast upload can spend in under two seconds. A client used to ask for a new session when 65,536 records were left, which is 0.3 s at full lab speed, less than the 0.21 s a session takes to set up plus any network delay. It now asks early enough for three seconds of traffic at the measured rate, up to half a key: 2.4 s at full lab speed, exactly 3.0 s at 100,000 packets a second.
+
 ## Build and test
 
 Run these commands from the repository root with CMake 3.16 or later and a C++20 compiler.

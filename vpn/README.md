@@ -109,6 +109,18 @@ Two benchmarks share one CSV layout and one report tool, [path_report.py](bench/
 
 [bench/drain_model.py](bench/drain_model.py) reads the same rows, fits the cost model *T* = *a* + *w*·*p* (time per packet as a fixed part plus the wait cost times waits per packet), prints the predicted and measured gain per budget and runs an exact sign test on the paired blocks. Give it only the directions in which the worker under test receives: `python3 -B bench/drain_model.py LABEL down,up FILE.csv`.
 
+Later additions, all described in the [two-guest lab report](../docs/benchmarks/two-guest-lab/README.md):
+
+| Setting | Where | Default | Old behaviour |
+|---|---|---|---|
+| `Supervisor::send_pressure`, `FW_SEND_PRESSURE` | clients, `fortis-link`, gateway dispatcher | on: a refused send loses one packet and gates the adapter | `false`, `fail` |
+| `FW_GATEWAY_BATCH` | `fortiswired` | on where the driver offers batch calls | `no` |
+| `Supervisor::renewal_headroom_ms` | mobile clients | 3000 | 0 |
+| `Supervisor::socket_batch`, `FW_SOCKET_BATCH` | clients on Linux and Android | 0, off | |
+| `Supervisor::socket_segment`, `FW_SOCKET_GSO` | with socket batching | off | |
+
+New tests: `send_pressure` and `socket_batch` (build with `-DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS` and libaegis), and `tests/gateway_batch_guest.cpp`, which runs as root in a guest against the real driver. New benchmarks: `bench/renewal_load.cpp` for renewal lead time, and `bench/lab_load.cpp` with `bench/lab_client.cpp` for the two-guest lab, reported by `bench/lab2_report.py`.
+
 On this development Mac the default lab image has no OpenSSL headers. Use `BUILDER=fw-core:local sh vpn/lab.sh test`.
 
 ### Linux queue experiments

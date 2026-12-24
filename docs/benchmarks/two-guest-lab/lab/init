@@ -1,0 +1,18 @@
+#!/bin/sh
+# Disposable guest. One private link to the other guest, RAM disk, serial console.
+export PATH=/bin FORTIS_DISPOSABLE_LAB=yes FW_LAB_NO_UDP_CHECKSUM=yes
+/bin/busybox --install -s /bin 2>/dev/null
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /var
+mount -t tmpfs tmpfs /tmp
+mkdir -p /var/run /var/lib
+date -s "@$(cat /boot-time)" >/dev/null
+sysctl -w net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 \
+  net.core.rmem_max=8388608 net.core.wmem_max=8388608 >/dev/null
+ip link set lo up
+role=$(sed 's/.*fwrole=\([a-z]*\).*/\1/' /proc/cmdline)
+dmesg | grep -i "fortiswire:"
+. /work/$role.sh

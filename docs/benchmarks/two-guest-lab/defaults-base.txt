@@ -1,0 +1,10 @@
+GWBATCH-OLD-DRIVER probe refused with ENOTTY, scalar calls work
+UP,default,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 12 2,25 101 69,7332|c1,flood,19998,0,1.000,28397160;c2,flood,19999,0,1.000,28398580;|sink,19998,27837216,0.999761;sink,19999,27838608,0.999852;
+INFO,default,batch_sessions=0,offer_ms=208.8 ready_ms=212.5;offer_ms=208.7 ready_ms=212.6; 
+UP,batch-off,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 106 70,26 200 120,7332|c1,flood,20000,0,1.000,28400000;c2,flood,19998,0,1.000,28397160;|sink,20000,27840000,0.999463;sink,19998,27837216,0.999546;
+INFO,batch-off,batch_sessions=0,offer_ms=209.8 ready_ms=214.1;offer_ms=209.6 ready_ms=213.9; 
+DOWN,default,4,2,1420,1,0,clients_ready=2 ,kern=4,0 207 122,101 507 191,7337|c1,pull,152659,212501328,1.002753;c2,pull,152659,212501328,1.002524;|serve,1498560,0;serve,1479872,0;
+INFO,default,batch_sessions=0,offer_ms=210.2 ready_ms=214.1;offer_ms=209.9 ready_ms=214.0; 
+TCP,default,4,2,tcp,2,0,clients_ready=2 ,kern=4,0 511 191,200 768 290,7332|c1,tsend,205455360,2.003;c2,tsend,205193216,2.001;|tsink,205455360,2.010367;tsink,205193216,2.009591;
+INFO,default,batch_sessions=0,offer_ms=208.4 ready_ms=211.8;offer_ms=208.1 ready_ms=211.8; 
+LAB-KERNEL-CLEAN

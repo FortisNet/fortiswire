@@ -161,6 +161,18 @@ With the kernel driver in an ARM64 guest, a gateway budget of four raised upload
 
 Two related corrections shipped with it. A data record refused by a full socket is now reported as dropped and no longer counted as sent traffic. And the client's renewal decision uses the larger of the records it counted and the peer's highest authenticated sequence, so that packet loss cannot hide how much of the peer's 2²⁰-record budget is spent.
 
+### Full sockets, batched driver calls and renewal lead time
+
+These apply to the same two loops as the receive drain and are on by default since 24 December 2026.
+
+**A full socket.** For the userspace record owner, a send that the socket refuses loses that record and keeps the session: nothing was queued, the sequence is spent, and the record is never sent again. Before, the first refused send ended the session, which on a real network device happened within a hundred packets of an upload burst. After a refusal the loop does not read its adapter until `poll` reports the socket writable, so the backlog waits in the adapter queue and no further sequences are spent on records that would be refused. A control message that is due while the socket is full waits for room for up to three seconds. The gateway dispatcher applies the same gate to its kernel-owned socket. DTLS records keep the old rule. `Supervisor::send_pressure = false` and `FW_SEND_PRESSURE=fail` restore it.
+
+**Batched driver calls.** When the kernel driver offers the batch capability, an established association receives with one call per wakeup, asking for its whole budget, and sends a turn's packets with one call. The driver still handles each record on its own. Without the capability the worker uses `read()` and `write()` as before. `FW_GATEWAY_BATCH=no` forces the scalar calls.
+
+**Renewal lead time.** A mobile client requests renewal when the records left would last less than three seconds at the rate of the last two seconds, bounded below by the fixed 65,536-record reserve and above by half the key. At low rates this is the fixed reserve. `Supervisor::renewal_headroom_ms = 0` restores the fixed reserve at every rate. No key lifetime, record limit or authorization deadline changed.
+
+Measurements, the driver-level tests and the compatibility matrix are in the [two-guest lab report](benchmarks/two-guest-lab/README.md).
+
 ### TUN and queues
 
 The [fixture](../vpn/bench/tun_fixture.hpp) opens /dev/net/tun, creates an exclusive interface with TUNSETIFF and configures addresses, point-to-point destination and MTU. Multiple queues use IFF_MULTI_QUEUE and separate descriptors on the same device. The generator runs in the same isolated namespace. The worker checks its assigned interface with TUNGETIFF. Linux routes inner packets through these interfaces. TUN remains packet based and the worker performs a separate write for each delivered packet. See the [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html).

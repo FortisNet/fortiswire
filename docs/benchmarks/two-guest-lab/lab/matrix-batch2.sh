@@ -1,0 +1,561 @@
+. /work/runs.sh
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block0 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block0 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block0 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block0 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block0 4 1 2 
+CLIENT_ENV=
+up batch-block0 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block0 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block0 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block0 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block0 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block0 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block0 4 8 1420 2 0 0 
+CLIENT_ENV=
+up batch-block0 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block0 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block0 4 1 64 2 0 0 
+CLIENT_ENV=
+down scalar-block0 4 1 64 2 0 
+CLIENT_ENV=
+down scalar-block0 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block0 4 8 2 
+CLIENT_ENV=
+tcp batch-block0 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block0 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block0 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block0 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block0 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block0 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block0 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block0 4 1 1420 2 0 
+CLIENT_ENV=
+up scalar-block0 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block0 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block1 4 1 2 
+CLIENT_ENV=
+up batch-block1 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block1 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block1 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block1 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block1 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block1 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block1 4 1 2 
+CLIENT_ENV=
+down scalar-block1 4 1 64 2 0 
+CLIENT_ENV=
+down batch-block1 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block1 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block1 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block1 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block1 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block1 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block1 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block1 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block1 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block1 4 1 64 2 0 
+CLIENT_ENV=
+up scalar-block1 4 8 1420 2 0 0 
+CLIENT_ENV=
+down scalar-block1 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block1 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block1 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block1 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block1 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block1 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block1 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block1 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block2 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block2 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block2 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block2 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block2 4 1 64 2 0 
+CLIENT_ENV=
+up scalar-block2 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block2 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block2 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block2 4 8 2 
+CLIENT_ENV=
+up batch-block2 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block2 4 1 64 2 0 
+CLIENT_ENV=
+down batch-block2 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block2 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block2 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block2 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block2 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block2 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block2 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block2 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block2 4 1 2 
+CLIENT_ENV=
+down batch-block2 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block2 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block2 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block2 4 1 1420 2 0 
+CLIENT_ENV=
+tcp scalar-block2 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block2 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block2 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block2 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block3 4 8 1420 2 0 0 
+CLIENT_ENV=
+up batch-block3 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block3 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block3 4 1 64 2 0 0 
+CLIENT_ENV=
+down scalar-block3 4 1 1420 2 0 
+CLIENT_ENV=
+up scalar-block3 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block3 4 8 1420 2 0 0 
+CLIENT_ENV=
+tcp scalar-block3 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block3 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block3 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block3 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block3 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block3 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block3 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block3 4 1 64 2 0 
+CLIENT_ENV=
+down batch-block3 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block3 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block3 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block3 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block3 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block3 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block3 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block3 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block3 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block3 4 1 64 2 0 0 
+CLIENT_ENV=
+tcp batch-block3 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block3 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block3 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block4 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block4 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block4 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block4 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block4 4 1 64 2 0 
+CLIENT_ENV=
+down scalar-block4 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block4 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block4 4 1 1420 2 0 
+CLIENT_ENV=
+tcp batch-block4 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block4 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block4 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block4 4 1 1420 2 0 0 
+CLIENT_ENV=
+tcp scalar-block4 4 1 2 
+CLIENT_ENV=
+up scalar-block4 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block4 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block4 4 8 1420 2 0 0 
+CLIENT_ENV=
+up scalar-block4 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block4 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block4 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block4 4 8 2 
+CLIENT_ENV=
+down batch-block4 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block4 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block4 4 8 2 
+CLIENT_ENV=
+up batch-block4 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block4 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block4 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block4 4 1 1420 2 0 0 
+CLIENT_ENV=
+up batch-block4 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block5 4 8 2 
+CLIENT_ENV=
+up batch-block5 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block5 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block5 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block5 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block5 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block5 4 1 64 2 0 
+CLIENT_ENV=
+up scalar-block5 4 8 1420 2 0 0 
+CLIENT_ENV=
+up batch-block5 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block5 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block5 4 8 1420 2 0 0 
+CLIENT_ENV=
+tcp scalar-block5 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block5 4 1 64 2 0 
+CLIENT_ENV=
+tcp batch-block5 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block5 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block5 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block5 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block5 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block5 4 1 1420 2 0 0 
+CLIENT_ENV=
+down batch-block5 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block5 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block5 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block5 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block5 4 1 1420 2 0 
+CLIENT_ENV=
+up batch-block5 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block5 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block5 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block5 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block6 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block6 4 1 2 
+CLIENT_ENV=
+tcp scalar-block6 4 1 2 
+CLIENT_ENV=
+down batch-block6 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block6 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block6 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block6 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block6 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block6 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block6 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block6 4 1 64 2 0 
+CLIENT_ENV=
+up scalar-block6 4 1 64 2 0 0 
+CLIENT_ENV=
+up batch-block6 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block6 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block6 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block6 4 1 64 2 0 
+CLIENT_ENV=
+tcp batch-block6 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block6 4 8 2 
+CLIENT_ENV=
+down scalar-block6 4 1 1420 2 0 
+CLIENT_ENV=
+tcp batch-block6 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block6 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block6 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block6 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block6 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block6 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block6 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block6 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block6 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block7 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block7 4 8 2 
+CLIENT_ENV=
+tcp batch-block7 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block7 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block7 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block7 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block7 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block7 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block7 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block7 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block7 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block7 4 1 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block7 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block7 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block7 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block7 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block7 4 1 1420 2 0 0 
+CLIENT_ENV=
+tcp scalar-block7 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block7 4 1 1420 2 0 0 
+CLIENT_ENV=
+down batch-block7 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block7 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block7 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block7 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block7 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block7 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down scalar-block7 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block7 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block7 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block8 4 8 2 
+CLIENT_ENV=
+tcp batch-block8 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block8 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp scalar-block8 4 8 2 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block8 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block8 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block8 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block8 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block8 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block8 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block8 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block8 4 1 1420 2 0 0 
+CLIENT_ENV=
+down batch-block8 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block8 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block8 4 1 2 
+CLIENT_ENV=
+up batch-block8 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block8 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block8 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block8 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block8 4 1 64 2 0 0 
+CLIENT_ENV=
+down scalar-block8 4 1 64 2 0 
+CLIENT_ENV=
+down scalar-block8 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block8 4 1 1420 2 0 0 
+CLIENT_ENV=
+tcp scalar-block8 4 1 2 
+CLIENT_ENV=
+up scalar-block8 4 1 64 2 0 0 
+CLIENT_ENV=
+up scalar-block8 4 8 1420 2 0 0 
+CLIENT_ENV=
+up batch-block8 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block8 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block9 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block9 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+down batch-block9 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block9 4 8 1420 2 0 0 
+CLIENT_ENV=
+down batch-block9 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up scalar-block9 4 1 1420 2 0 0 
+CLIENT_ENV=
+up batch-block9 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block9 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block9 4 1 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block9 4 1 2 
+CLIENT_ENV=
+down scalar-block9 4 1 64 2 0 
+CLIENT_ENV=
+up scalar-block9 4 1 64 2 0 0 
+CLIENT_ENV=
+tcp scalar-block9 4 1 2 
+CLIENT_ENV=
+tcp scalar-block9 4 8 2 
+CLIENT_ENV=
+up scalar-block9 4 8 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up both-block9 4 8 1420 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block9 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block9 4 1 1420 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block9 4 1 64 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp both-block9 4 8 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+up batch-block9 4 1 64 2 0 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+tcp sock-block9 4 8 2 
+CLIENT_ENV=
+down scalar-block9 4 1 1420 2 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block9 4 1 1420 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+up sock-block9 4 1 64 2 0 0 
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down both-block9 4 1 64 2 0 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=
+tcp batch-block9 4 1 2 FW_GATEWAY_BATCH=yes
+CLIENT_ENV=FW_SOCKET_BATCH=4
+down sock-block9 4 1 1420 2 0 

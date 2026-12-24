@@ -1,6 +1,6 @@
-# Batch operation on the gateway session descriptor: proposal
+# Batch operation on the gateway session descriptor
 
-**Status: design for review. Nothing here is implemented in `kernel/`.** The driver was not changed because no guest with `/dev/fortiswire-gateway` was booted in this work, and an untested change to the record owner is not acceptable. The userspace side that would call it already separates delivered, dropped and failed records ([path_counters.hpp](../../vpn/include/path_counters.hpp)).
+**Status: implemented in `kernel/gateway.h` and in the gateway worker, on by default where the driver offers it.** `FW_GATEWAY_BATCH=no` forces the scalar calls in `fortiswired`. Node OS still vendors the earlier driver, so a Node OS image does not offer it until the driver is vendored through the maintained tool. Tests and measurements are in the [two-guest lab report](../benchmarks/two-guest-lab/README.md).
 
 ## Why
 
@@ -40,12 +40,15 @@ struct gw_record {          /* 8 bytes */
 	__u16 outcome;      /* out: see below */
 	__u32 reserved;     /* in: 0. out: 0 */
 };
-struct gw_batch {           /* 16-byte header */
+struct gw_batch_head {      /* 80 bytes: the only part copied in and out as a block */
 	__u32 version;      /* in: 1 */
 	__u32 count;        /* in: 1..8 slots offered */
 	__u32 done;         /* out: slots the driver processed */
 	__u32 reserved;     /* in: 0 */
 	struct gw_record record[8];
+};
+struct gw_batch {
+	struct gw_batch_head head;
 	__u8 data[8][1436]; /* slot i starts at a fixed offset. 1,436 keeps slots aligned */
 };
 #define GW_SEND _IOWR('F', 0x74, struct gw_batch)
@@ -62,12 +65,13 @@ Validation happens before any record is processed: `version`, `count`, every `re
 | 1 `GW_DROPPED` | sequence consumed, socket refused the datagram (`EAGAIN`, `ENOBUFS`) | not used |
 | 2 `GW_REJECTED` | not used | datagram consumed and discarded: malformed, replayed or unauthenticated. The slot holds no data |
 | 3 `GW_EMPTY` | not used | socket had nothing. Always the last processed slot |
+| 4 `GW_FAILED` | sequence consumed, then a hard error: sealing failed, the session expired mid-record, or the socket returned an error other than "full". The worker ends the session | not used |
 
 ## Rules
 
 - **One sequence per processed send slot.** Slots `0..done-1` have each consumed exactly one sequence, whatever their outcome. Slots from `done` on have consumed none and may be offered again in a later call. There is no state in which the caller cannot tell.
 - **No retry of a consumed sequence.** The driver never rewinds `next`. A dropped slot is lost. The caller reports it as a drop, not as sent traffic.
-- **Stop on a hard error.** Expiry, sequence exhaustion or a socket error stops the batch. If no slot was processed the ioctl returns the error (`EKEYEXPIRED`, `EIO`). Otherwise it returns 0 with `done` short, and the next call returns the error. A control record that gets `GW_DROPPED` is treated by the worker as a failure, as today.
+- **Stop on a hard error.** Expiry or sequence exhaustion before a slot is touched stops the batch without consuming anything for that slot. If no slot was processed the ioctl returns the error (`EKEYEXPIRED`). Otherwise it returns 0 with `done` short, and the next call returns the error. A hard error after the sequence was spent marks that slot `GW_FAILED`, which the design first lacked: without it the invariant "every slot below `done` consumed one sequence" could not be reported together with a failure. A control record that gets `GW_DROPPED` is treated by the worker as a failure, as today. The worker sends controls with the scalar call.
 - **Expiry and limit are rechecked for every record**, before and after sealing, as the scalar path does.
 - **Each received record is checked on its own.** Replay and authentication are evaluated per record against the same window. Only an authenticated record advances the window. A rejected record does not affect the records before or after it.
 - **No unauthenticated plaintext leaves the kernel.** The driver opens into its own scratch and copies to the slot only after the tag verifies. A rejected slot is left as the caller supplied it.
@@ -79,6 +83,13 @@ Validation happens before any record is processed: `version`, `count`, every `re
 ## What it would save
 
 Per record, one syscall entry and one mutex round trip. It keeps one FPU section per record unless the driver is also changed to hold the FPU across a bounded batch, which needs a preemption-latency measurement of its own. It does not remove the two copies per record or the per-record TUN call in userspace.
+
+## As built
+
+- The driver copies only the 80-byte head in and out as a block. Each record's bytes are copied on their own, straight between the caller's slot and the session scratch.
+- The worker uses one batch buffer of 11,568 bytes for the whole dispatcher, so the feature adds no memory per session.
+- On receive the worker always asks for its maximum (`FW_RECEIVE_BURST`, four by default). One call returns what is queued and says when the socket is empty, so the adaptive budget of the scalar drain is not needed.
+- On transmit the worker reads the turn's packets from the TUN device straight into the slots, applies the same policy and framing as the scalar path, and seals and sends them with one call.
 
 ## Tests required before it is built into an image
 

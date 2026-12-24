@@ -1,0 +1,5 @@
+UP,oldworker,4,2,1420,1,20000,clients_ready=2 ,kern=2,0 11 1,25 27 14,8064|c1,flood,19999,0,1.000,28398580;c2,flood,20000,0,1.000,28400000;|sink,19999,27838608,0.999720;sink,20000,27840000,0.999922;
+INFO,oldworker,batch_sessions=0,offer_ms=206.9 ready_ms=210.5;offer_ms=206.8 ready_ms=210.7; 
+DOWN,oldworker,4,2,1420,1,0,clients_ready=2 ,kern=4,0 34 16,101 336 109,8069|c1,pull,188319,262140048,1.002107;c2,pull,187931,261599952,1.001985;|serve,699520,0;serve,1266560,0;
+INFO,oldworker,batch_sessions=0,offer_ms=211.5 ready_ms=216.0;offer_ms=211.3 ready_ms=216.5; 
+LAB-KERNEL-CLEAN

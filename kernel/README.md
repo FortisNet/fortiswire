@@ -12,6 +12,12 @@ The kernel handles UDP record I/O, AEGIS-128L, nonce assignment and the 64-recor
 
 The daemon still authenticates clients, checks lease status, validates inner IP routes and moves packets through TUN. The standalone four-packet aggregation benchmark does not describe this path. There is no automatic listener. Peers that do not negotiate the gateway extension use the existing DTLS transport. Once selected, a failed installation ends the connection. This path needs independent review before release.
 
+### Batch calls
+
+The session descriptor also accepts three optional ioctls. `GW_CAPS` reports the batch version, eight records per call and the 1,435-byte plaintext limit. `GW_SEND` seals and sends up to eight records in one entry, and `GW_RECV` receives and opens up to eight. A worker probes with `GW_CAPS` and keeps `read()` and `write()` when the probe fails, so workers and drivers of either age interoperate. The layout is fixed width with no pointers: an 80-byte head with a count, a done count and eight records of length and outcome, then eight 1,436-byte slots.
+
+Records are processed one at a time through the session's existing scratch, under the same mutex hold. Each gets its own sequence and tag, its own replay and authentication decision and its own expiry check, and the scratch is cleared after each. Slots below `done` have each consumed exactly one sequence whatever their outcome, and slots from `done` on have consumed none. A request is validated whole before any record is touched. A rejected datagram leaves its slot unwritten, so no unauthenticated plaintext reaches userspace. The [design note](../docs/research/gateway-batch-abi.md) gives the rules and the [lab report](../docs/benchmarks/two-guest-lab/README.md) the tests, including sequence exhaustion and expiry in the middle of a batch and a KASAN and UBSAN boot. Node OS does not vendor this revision yet.
+
 ## Source integrity
 
 The kernel build includes only Makefile, crypto.c, crypto.h, driver.c, gateway.h and upstream.h. It hashes the SHA-256 manifest of those six inputs into kernel.provenance. CI independently checks the manifest and keys its cache on the inputs. The implementation and integration glue are GPL-2.0-only. The one-shot implementation in upstream.h retains the upstream MIT licence.

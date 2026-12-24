@@ -1,0 +1,17 @@
+fortiswire: AEGIS-128L KAT passed
+fortiswire: AEGIS-128L KAT passed
+GWBATCH-PASS layout, validation, order, per-record replay and authentication, scalar interoperation
+GWBATCH-PASS sequence limit: 1048576 sequences, last batch processed 7 of 8, then refused
+GWBATCH-PASS expiry: refused after 1628 batches
+GWBATCH-DONE
+UP,compat-scalar,4,2,1420,1,20000,clients_ready=2 ,kern=2,1 347 158,65 451 221,7328|c1,flood,19999,0,1.000,28398580;c2,flood,20000,0,1.000,28400000;|sink,19999,27838608,0.999056;sink,20000,27840000,0.999374;
+INFO,compat-scalar,batch_sessions=0,
+UP,compat-batch,4,2,1420,1,20000,clients_ready=2 ,kern=2,1 464 224,53 588 304,7332|c1,flood,19999,0,1.000,28398580;c2,flood,20000,0,1.000,28400000;|sink,19999,27838608,0.999474;sink,20000,27840000,0.999830;
+INFO,compat-batch,batch_sessions=2,
+DOWN,compat-scalar,4,2,1420,1,0,clients_ready=2 ,kern=4,1 599 306,102 936 442,7337|c1,pull,51916,72267072,1.009887;c2,pull,51931,72287952,1.010012;|serve,228864,0;serve,228608,0;
+INFO,compat-scalar,batch_sessions=0,
+DOWN,compat-batch,4,2,1420,1,0,clients_ready=2 ,kern=4,1 946 443,103 1287 582,7333|c1,pull,59351,82616592,1.009003;c2,pull,59120,82295040,1.007648;|serve,236608,0;serve,236608,0;
+INFO,compat-batch,batch_sessions=2,
+TCP,compat-batch,4,2,tcp,2,0,clients_ready=2 ,kern=4,1 1297 583,202 1537 686,7336|c1,tsend,75890688,2.003;c2,tsend,75825152,2.001;|tsink,75890688,2.016003;tsink,75825152,2.014958;
+INFO,compat-batch,batch_sessions=2,
+LAB-KERNEL-CLEAN
