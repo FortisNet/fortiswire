@@ -47,6 +47,8 @@ inline sockaddr_in address(const char* host, const char* port) {
 // Optional per-association counters. Count accepted inner IP bytes only.
 struct Traffic {
   std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
+  // Packets whose sequence was spent while the outer socket refused the datagram.
+  std::atomic<uint64_t> send_drops{0};
   // Monotonic control progress for local handoff policy. Does not extend a lease.
   std::atomic<int64_t> last_control_ms{0};
   // Receipt time advances only when the peer acknowledges a newer control.
@@ -80,6 +82,16 @@ struct Supervisor {
   bool rapid_controls = false;
   std::string_view admission{}; // borrowed for this synchronous transfer only
   X509* renewed_certificate = nullptr; // borrowed during transfer
+  // Opt-in for mobile clients. Ask for renewal early enough that this many
+  // milliseconds of traffic at the observed record rate still fit. Zero
+  // keeps the fixed reserve.
+  unsigned renewal_headroom_ms = 0;
+  // Most records taken per socket wakeup, 1 to 8. Four is the default.
+  // One restores the scalar loop: one record, then back to the wait.
+  unsigned receive_burst = 4;
+#ifdef FW_PATH_COUNTERS
+  PathCounters* counters = nullptr; // test builds: receives the totals instead of stderr
+#endif
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -116,12 +128,18 @@ inline void restrict_worker(int packets) {
 // or a permanent descriptor error still terminates the worker.
 inline void deliver_packet(int fd, Bytes packet, Traffic* traffic = nullptr) {
   auto n = write(fd, packet.data(), packet.size());
-  if (n < 0 && errno == EINTR) n = write(fd, packet.data(), packet.size());
+  FW_COUNT(deliver_calls, 1);
+  if (n < 0 && errno == EINTR) {
+    n = write(fd, packet.data(), packet.size());
+    FW_COUNT(deliver_calls, 1);
+  }
   if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR)) {
+    FW_COUNT(adapter_drops, 1);
     if (traffic) traffic->adapter_drops.fetch_add(1, std::memory_order_relaxed);
     return;
   }
   require(n == ssize_t(packet.size()), "packet write");
+  FW_COUNTERS(++path_counters.delivered; path_counters.delivered_bytes += packet.size());
   if (traffic) traffic->received.fetch_add(packet.size(), std::memory_order_relaxed);
 }
 
@@ -130,6 +148,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   require(!internet || pooled, "exit requires a pinned lease");
   require(supervisor.admission.empty() || (!server && internet && pooled && supervisor.admission.size() <= 768),
           "admission profile");
+#ifdef FW_PATH_COUNTERS
+  path_counters = {};
+  const PathReport report{server ? "point-server" : "point-client", supervisor.counters};
+#endif
   const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
@@ -183,23 +205,39 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     return ep.write(extended);
   };
   auto transmit = [&](Bytes record) {
-    if (record.empty()) return;
-    require(ep.write(record), "packet send");
-    if (supervisor.traffic)
+    if (record.empty()) {
+      FW_COUNT(out_denied, 1);
+      return;
+    }
+    const auto outcome = ep.send(record);
+    require(outcome != Sent::failed, "packet send");
+    if (!supervisor.traffic) return;
+    if (outcome == Sent::delivered)
       supervisor.traffic->sent.fetch_add(record.size() - single_header, std::memory_order_relaxed);
+    else supervisor.traffic->send_drops.fetch_add(1, std::memory_order_relaxed);
   };
   uint32_t received = 0;
   bool requested = false;
+  RenewalReserve reserve(start, std::chrono::milliseconds(supervisor.renewal_headroom_ms));
   // Only opportunistically drain a nonblocking adapter. A duplex wakeup
   // gets one record per direction. No packet waits for a batch to fill.
   Drain drain;
+  ReceiveDrain receive(supervisor.receive_burst);
+  // A wakeup this soon after the wait began means the socket already held data.
+  constexpr auto immediate_wake = std::chrono::microseconds(50);
   const auto flags = fcntl(packets, F_GETFL);
   const bool burst = flags >= 0 && (flags & O_NONBLOCK);
   while (ep.ready()) {
     auto now = Time::now();
     require(state.valid(now), "lease or peer expired");
-    if (supervisor.mobile && !requested && state.refresh_due(now, ep.writes_left(), received)) {
+    // Loss hides the peer's writes from a count of arrivals. The highest
+    // authenticated sequence does not, so use whichever is larger.
+    const auto peer_used = std::max(received, ep.peer_writes());
+    const auto spent = PointState::record_budget - std::min(PointState::record_budget, ep.writes_left());
+    if (supervisor.mobile && !requested &&
+        state.refresh_due(now, ep.writes_left(), peer_used, reserve.update(now, std::max(spent, peer_used)))) {
       requested = true;
+      FW_COUNT(renewals, 1);
       if (!supervisor.overlap) require(send_control(true), "close before refresh");
       supervisor.notify('N');
       if (!supervisor.overlap) return;
@@ -220,6 +258,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       }
     }
     if (now >= next) {
+      FW_COUNTERS(path_counters.late(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now - next).count())));
       require(send_control(), "control write");
       if (!fast) {
         next = StandbyCadence::idle_deadline(now, supervisor.rapid_controls, state.control_interval(now));
@@ -236,7 +275,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     auto n = poll(fds, 3, int(delay));
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "wait");
-    now = Time::now();
+    FW_COUNTERS(++path_counters.wakeups; path_counters.timeouts += !n;
+                path_counters.socket_ready += bool(fds[1].revents & POLLIN);
+                path_counters.adapter_ready += bool(fds[2].revents & POLLIN));
+    const auto waited = Time::now() - now;
+    now += waited;
     require(state.valid(now), "expired");
     if (fds[0].revents) {
       char command{};
@@ -281,9 +324,27 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       next = now;
     }
     for (auto& fd : fds) require(!(fd.revents & (POLLNVAL | POLLERR | POLLHUP)), "descriptor lost");
+    size_t inbound_taken = 0;
     if (fds[1].revents & POLLIN) {
+     // One iteration is the scalar path. Later iterations only run when the
+     // opt-in budget allows, and stop at the first read that finds nothing.
+     const auto turn = now;
+     const size_t inbound_budget = receive.budget(waited < immediate_wake);
+     bool drained = false, skip_adapter = false;
+     for (size_t attempt = 0; inbound_taken < inbound_budget && attempt < 2 * ReceiveDrain::ceiling; ++attempt) {
+      if (attempt) {
+        // Recheck the lease between records and bound the time of one turn.
+        now = Time::now();
+        require(state.valid(now), "expired");
+        if (now - turn > std::chrono::microseconds(500)) break;
+      }
       auto data = ep.read(scratch);
-      if (data.empty()) continue;
+      if (data.empty()) {
+        if (ep.idle() || !ep.ready()) { drained = true; skip_adapter = !attempt; break; }
+        if (inbound_budget == 1) { skip_adapter = true; break; }
+        continue;
+      }
+      ++inbound_taken;
       ++received;
       if (data[0] == 2) {
         if (pooled) {
@@ -356,17 +417,34 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (dual && data.size() > single_header && data[single_header] >> 4 == 6) {
           auto packet = decode_v6(data, assignment.slot(), server);
           if (!packet.empty()) deliver_packet(packets, packet, supervisor.traffic);
+          if (inbound_budget == 1) skip_adapter = true;
           continue;
         }
         auto inbound = reverse;
         if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
-                         !exit_route(inbound, data.subspan(6), server))) continue;
+                         !exit_route(inbound, data.subspan(6), server))) {
+          FW_COUNT(in_denied, 1);
+          if (inbound_budget == 1) skip_adapter = true;
+          continue;
+        }
         auto decoded = decode(data, inbound);
-        if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) continue;
+        if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) {
+          FW_COUNT(in_denied, 1);
+          if (inbound_budget == 1) skip_adapter = true;
+          continue;
+        }
         const auto members = std::span(decoded.members).first(decoded.count);
-        if (std::any_of(members.begin(), members.end(), [](Bytes p) { return p.size() > inner_mtu; })) continue;
+        if (std::any_of(members.begin(), members.end(), [](Bytes p) { return p.size() > inner_mtu; })) {
+          FW_COUNT(in_denied, 1);
+          if (inbound_budget == 1) skip_adapter = true;
+          continue;
+        }
         for (auto p : members) deliver_packet(packets, p, supervisor.traffic);
       }
+     }
+     receive.observe(inbound_taken, drained);
+     // The scalar loop returned to the wait after an unusable record.
+     if (skip_adapter && receive.maximum == 1) continue;
     }
     if (fds[2].revents & POLLIN) {
       // Inbound views have all been delivered synchronously. Keep headroom
@@ -375,24 +453,32 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       // Keep the IPv4 header aligned for checksum and address reads.
       auto frame = std::span(scratch).subspan<16 - single_header>();
       auto buf = frame.subspan<single_header, max_packet>();
-      const size_t budget = burst && !fds[1].revents ? std::min<size_t>(4, drain.limit) : 1;
+      // A duplex turn sends as many packets as it received, at least one.
+      const size_t budget = !burst ? 1 : !fds[1].revents ? std::min<size_t>(4, drain.limit)
+                                       : std::clamp<size_t>(inbound_taken, 1, 4);
       size_t ready = 0;
       for (; ready < budget; ++ready) {
         auto len = read(packets, buf.data(), buf.size());
-        if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) break;
+        FW_COUNT(adapter_reads, 1);
+        if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+          FW_COUNT(adapter_empty, 1);
+          break;
+        }
         require(len > 0, "adapter closed");
-        if (size_t(len) > inner_mtu) continue;
+        if (size_t(len) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+        FW_COUNTERS(++path_counters.inner_read; path_counters.inner_read_bytes += size_t(len));
         if (dual && buf[0] >> 4 == 6) {
           auto record = encode_v6(frame.first(single_header + len), assignment.slot(), !server);
           transmit(record);
           continue;
         }
         auto outbound_route = route;
-        if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
+        if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) { FW_COUNT(out_denied, 1); continue; }
         if (finish_checksum) finish_tcp_checksum(buf.first(len));
         auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
         transmit(record);
       }
+      FW_COUNTERS(path_counters.took(ready));
       if (burst && !fds[1].revents) {
         drain.observe(ready);
         drain.limit = std::min<size_t>(4, drain.limit);

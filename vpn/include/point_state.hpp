@@ -1,5 +1,6 @@
 #pragma once
 #include "record.hpp"
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 
@@ -38,11 +39,15 @@ class PointState {
     return now < start_ + (extended_ ? 20min : 4min) && now < last_ack_ + 6s && (active_ || now < start_ + 6s);
   }
   // Received records are a lower bound on peer writes when packets are lost.
-  bool refresh_due(Instant now, uint32_t writes_left, uint32_t received) const {
+  // A caller may ask for a larger reserve. It can only bring renewal forward:
+  // the value is held between the fixed reserve and half the budget.
+  static constexpr uint32_t record_budget = 1u << 20, minimum_reserve = 1u << 16;
+  bool refresh_due(Instant now, uint32_t writes_left, uint32_t received,
+                   uint32_t requested_reserve = minimum_reserve) const {
     using namespace std::chrono_literals;
-    constexpr uint32_t reserve = 1u << 16;
+    const uint32_t reserve = std::clamp(requested_reserve, minimum_reserve, record_budget / 2);
     if (server_ || !active_ || !valid(now)) return false;
-    constexpr uint32_t budget = 1u << 20;
+    constexpr uint32_t budget = record_budget;
     if (writes_left <= reserve || received >= budget - reserve) return true;
     if (!extended_) return now >= start_ + 210s;
     // A cumulative budget cannot reverse as the connection goes quiet.
@@ -84,6 +89,35 @@ class PointState {
       return Event::ready;
     }
     return Event::none;
+  }
+};
+
+// Opt-in. Sequences to hold back so that a replacement started now can
+// finish before either direction runs out at the observed record rate.
+// A zero headroom keeps the fixed reserve. No limit or deadline is extended.
+class RenewalReserve {
+  using Instant = PointState::Instant;
+  Instant mark_;
+  std::chrono::milliseconds headroom_;
+  uint32_t used_ = 0, rate_ = 0, previous_ = 0;
+
+ public:
+  RenewalReserve(Instant start, std::chrono::milliseconds headroom)
+      : mark_(start), headroom_(std::clamp(headroom, std::chrono::milliseconds(0), std::chrono::milliseconds(6000))) {}
+  // used is the larger of the sequences spent in either direction so far.
+  uint32_t update(Instant now, uint32_t used) {
+    using namespace std::chrono_literals;
+    if (headroom_ == 0ms) return PointState::minimum_reserve;
+    if (now - mark_ >= 1s) {
+      const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - mark_).count();
+      previous_ = rate_;
+      rate_ = uint32_t(uint64_t(used > used_ ? used - used_ : 0) * 1000 / uint64_t(elapsed));
+      used_ = used;
+      mark_ = now;
+    }
+    // The faster of the last two windows, so one quiet second does not relax it.
+    const uint64_t needed = uint64_t(std::max(rate_, previous_)) * uint64_t(headroom_.count()) / 1000;
+    return uint32_t(std::clamp<uint64_t>(needed, PointState::minimum_reserve, PointState::record_budget / 2));
   }
 };
 }  // namespace vpn::lab

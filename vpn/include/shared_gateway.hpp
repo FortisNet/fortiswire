@@ -148,7 +148,7 @@ struct GatewaySlot {
   }
 
   void run(Device& d, unsigned i, const Credentials& keys, int channel, pollfd* f,
-           Scratch& buf, bool finish) {
+           Scratch& buf, bool finish, bool immediate = false) {
     if (!enabled) {
       candidate.reset();
       retire();
@@ -161,9 +161,11 @@ struct GatewaySlot {
     if (current && (f[1].revents || f[2].revents || current->wake <= Time::now())) {
       try {
         require(!(f[2].revents & (POLLERR | POLLNVAL | POLLHUP)), "adapter lost");
-        current->advance(f[1].revents, *d.pin, buf, tun->fd, d.internet);
+        const auto taken = current->drain(f[1].revents, *d.pin, buf, tun->fd, d.internet, immediate);
+        // A duplex turn sends as many packets as it received, at least one.
         if (f[2].revents & POLLIN)
-          current->transmit(tun->fd, buf, d.internet, finish, f[1].revents ? 1 : 4);
+          current->transmit(tun->fd, buf, d.internet, finish,
+                            f[1].revents ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
       } catch (const std::exception&) { retire(); }
     }
     if (!pending && !candidate && (f[0].revents & POLLIN)) {
@@ -289,6 +291,16 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   fds.back() = {channel, POLLIN, 0};
   alignas(16) Scratch scratch{};
   auto check = Time::now();
+#ifdef FW_PATH_COUNTERS
+  const PathReport report{"shared-gateway"};
+#endif
+  // Unset keeps the default of four. FW_RECEIVE_BURST=1 is the off switch.
+  // Any value other than 2, 4 or 8 also selects one record per wakeup, so a
+  // mistyped setting falls back to the simplest loop.
+  if (const auto* burst = std::getenv("FW_RECEIVE_BURST")) {
+    const std::string_view value = burst;
+    receive_burst = value == "2" ? 2 : value == "4" ? 4 : value == "8" ? 8 : 1;
+  }
   while (!stopping) {
     auto now = Time::now();
     if (now >= check) {
@@ -334,9 +346,18 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     int n = poll(fds.data(), fds.size(), std::max(0, int(ms)));
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "gateway poll");
+    const bool immediate = n > 0 && Time::now() - now < 50us;
+#ifdef FW_PATH_COUNTERS
+    ++path_counters.wakeups;
+    path_counters.timeouts += !n;
+    for (unsigned i = 0; i < slots.size(); ++i) {
+      path_counters.socket_ready += bool(fds[4 * i + 1].revents & POLLIN);
+      path_counters.adapter_ready += bool(fds[4 * i + 2].revents & POLLIN);
+    }
+#endif
     if ((fds.back().revents & (POLLHUP | POLLERR | POLLNVAL)) || stopping) break;
     for (unsigned i = 0; i < slots.size(); ++i)
-      slots[i].run(devices[i], i, slots[i].product ? *product_keys : keys, channel, &fds[4 * i], scratch, finish);
+      slots[i].run(devices[i], i, slots[i].product ? *product_keys : keys, channel, &fds[4 * i], scratch, finish, immediate);
     // Finish after consuming the readiness snapshot for the previous owners.
     if (fds.back().revents & POLLIN) {
       Rights reply;

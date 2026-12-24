@@ -11,6 +11,7 @@
 #include "cipher_policy.hpp"
 #include "fortiswire.hpp"
 #include "record.hpp"
+#include "path_counters.hpp"
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <chrono>
@@ -261,28 +262,69 @@ class Endpoint {
   }
 #endif
   uint32_t writes_left() const { return lifetime_.remaining; }
+  // Lower bound on the peer's spent sequences, from authenticated records only.
+  uint32_t peer_writes() const {
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
+    if (records_) return records_->peer_sequences();
+#endif
+    return 0;
+  }
   size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
-  bool write(Bytes plain) {
-    if (plain.empty() || plain.size() > capacity()) return false;
+  // A dropped record still spends one write of the lifetime. It never retires
+  // the endpoint and must not be reported as sent traffic.
+  bool write(Bytes plain) { return send(plain) != Sent::failed; }
+  Sent send(Bytes plain) {
+    const auto outcome = send_record(plain);
+    if (outcome == Sent::failed) FW_COUNT(send_failed, 1);
+    else if (outcome == Sent::dropped) FW_COUNT(send_dropped, 1);
+    else if (plain.front() == 2) FW_COUNT(controls_sent, 1);
+    else FW_COUNTERS(++path_counters.records_sent; path_counters.records_sent_bytes += plain.size());
+    return outcome;
+  }
+
+ private:
+  Sent send_record(Bytes plain) {
+    if (plain.empty() || plain.size() > capacity()) return Sent::failed;
     ERR_clear_error();
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
     if (records_) {
-      if (!records_->write(SSL_get_fd(ssl_.get()), plain)) { retired_ = true; return false; }
+      const auto outcome = records_->write(SSL_get_fd(ssl_.get()), plain);
+      if (outcome == Sent::failed) { retired_ = true; return outcome; }
       --lifetime_.remaining;
-      return true;
+      return outcome;
     }
 #endif
     int n = SSL_write(ssl_.get(), plain.data(), int(plain.size()));
+    FW_COUNT(send_calls, 1);
     // Never retry with a different buffer after an incomplete DTLS write.
     if (n != int(plain.size())) {
       retired_ = true;
-      return false;
+      return Sent::failed;
     }
+    FW_COUNT(sequences, 1);
     --lifetime_.remaining;
-    return true;
+    return Sent::delivered;
   }
+
+ public:
   // Read a full TLS plaintext to reject oversize input instead of accepting a truncated prefix.
   Bytes read(std::span<Byte, 16384> scratch) {
+    const auto data = read_record(scratch);
+    FW_COUNT(receive_calls, 1);
+    if (data.empty()) {
+      if (idle_) FW_COUNT(receive_empty, 1);
+      else FW_COUNT(receive_rejected, 1);
+    } else if (data.front() == 2) FW_COUNT(controls_received, 1);
+    else FW_COUNTERS(++path_counters.records_received; path_counters.records_received_bytes += data.size());
+    return data;
+  }
+  // True when the last read found the socket empty. A rejected record is not idle.
+  bool idle() const { return idle_; }
+
+ private:
+  bool idle_ = false;
+  Bytes read_record(std::span<Byte, 16384> scratch) {
+    idle_ = false;
     if (!ready()) return {};
     ERR_clear_error();
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
@@ -290,10 +332,12 @@ class Endpoint {
       const int fd = SSL_get_fd(ssl_.get());
       // Once the peer has sent an authenticated application record, its
       // handshake is complete. Avoid an extra syscall on every later packet.
-      if (records_->received()) return records_->read(fd, scratch);
-      Byte first;
-      if (recv(fd, &first, 1, MSG_PEEK) != 1 || first == experimental::Records::marker)
-        return records_->read(fd, scratch);
+      if (records_->received() || recv(fd, &first_, 1, MSG_PEEK) != 1 ||
+          first_ == experimental::Records::marker) {
+        const auto data = records_->read(fd, scratch);
+        idle_ = data.empty() && records_->idle();
+        return data;
+      }
       // Leave retransmitted handshake flights to OpenSSL. Never accept
       // DTLS application data once both peers selected AEGIS.
       int result = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
@@ -304,12 +348,16 @@ class Endpoint {
 #endif
     int n = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
     if (n <= 0) {
-      retry(n);
+      // OpenSSL reports an empty socket and a discarded record the same way.
+      idle_ = retry(n);
       return {};
     }
     if (size_t(n) > max_plain) return {};
     return scratch.first(n);
   }
+  Byte first_ = 0;
+
+ public:
   bool extended() const { return ready() && adaptive::selected(ssl_.get()); }
   unsigned spread() const {
     unsigned char value{};

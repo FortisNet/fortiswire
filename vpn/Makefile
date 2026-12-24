@@ -68,6 +68,12 @@ $(OUT)/fortis-link: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/fortiswired: $(OUT)/libaegis.a
 $(OUT)/fortiswired: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -I$(AEGIS_DIR)/src/include
 $(OUT)/fortiswired: override LDLIBS += $(OUT)/libaegis.a
+# Linux only. Forced descriptor and adapter pressure against the managed
+# gateway association, with a local socket in place of the kernel session.
+# Run the binary from a directory of disposable tests/credentials.sh output.
+$(OUT)/pressure: $(OUT)/libaegis.a
+$(OUT)/pressure: override CPPFLAGS += -DFW_AEGIS_MANAGED -DFW_KERNEL_GATEWAY -DFW_PATH_COUNTERS -DFW_GATEWAY_FIXTURE -I$(AEGIS_DIR)/src/include
+$(OUT)/pressure: override LDLIBS += $(OUT)/libaegis.a
 $(OUT)/fortiswire: $(OUT)/libaegis.a
 $(OUT)/fortiswire: override CPPFLAGS += -I$(AEGIS_DIR)/src/include
 $(OUT)/fortiswire: override LDLIBS += $(OUT)/libaegis.a

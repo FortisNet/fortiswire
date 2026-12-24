@@ -1,6 +1,12 @@
 #pragma once
 // Included after the registry in the supervisor and in isolated UDP tests.
+// Most records one association takes per wakeup, 1 to 8. The default of
+// four was measured with the kernel driver (docs/benchmarks/gateway-drain).
+// FW_RECEIVE_BURST=1 restores one record per wakeup. Set once, before any
+// admission.
+static unsigned receive_burst = 4;
 struct Association {
+  ReceiveDrain receive{receive_burst};
   Socket socket;
   Endpoint ep;
   Assignment assignment;
@@ -60,6 +66,7 @@ struct Association {
     if (!(events & POLLIN)) return false;
     auto data = ep.read(buf);
     if (data.empty()) return false;
+    ++accepted_;
     if (data[0] == 2) {
       require(data.size() >= 8 && data.size() <= 776 && assignment.observe(data[7], !data[2] && !read16(data, 5)), "assignment");
       const auto ticket = std::string_view(reinterpret_cast<const char*>(data.data()+8), data.size()-8);
@@ -82,15 +89,16 @@ struct Association {
         if (admission.restricted) return false;
         auto packet = decode_v6(data, assignment.slot(), true);
         if (!packet.empty()) deliver_packet(tun, packet);
+        else FW_COUNT(in_denied, 1);
         return false;
       }
       auto inbound = lease_route(assignment.slot());
       if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
-                       !exit_route(inbound, data.subspan(6), true))) return false;
+                       !exit_route(inbound, data.subspan(6), true))) { FW_COUNT(in_denied, 1); return false; }
       auto decoded = decode(data, inbound);
-      if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) return false;
+      if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) { FW_COUNT(in_denied, 1); return false; }
       auto members = std::span(decoded.members).first(decoded.count);
-      for (auto p : members) if (p.size() > inner_mtu) return false;
+      for (auto p : members) if (p.size() > inner_mtu) { FW_COUNT(in_denied, 1); return false; }
       for (auto p : members) {
         if (internet && product && trial::Signer::addressed(p)) {
           if (now >= next_receipt && admission.valid(std::time(nullptr))) {
@@ -108,6 +116,7 @@ struct Association {
         else {
           std::array<Byte, inner_mtu> translated;
           std::copy(p.begin(), p.end(), translated.begin());
+          FW_COUNT(copy_bytes, p.size());
           auto packet = std::span(translated).first(p.size());
           map_host(packet, true, local_slot);
           deliver_packet(tun, packet);
@@ -117,32 +126,65 @@ struct Association {
     return false;
   }
 
+  // Established associations only. Take the records this wakeup's budget
+  // allows and report how many were authenticated. Each further record
+  // rechecks the lease in advance(). Stop at the first empty read.
+  size_t drain(short events, const PeerCertificate& pin, Scratch& buf, int tun, bool internet, bool immediate) {
+    if (!(events & POLLIN) || !state) {
+      advance(events, pin, buf, tun, internet);
+      return 0;
+    }
+    const size_t budget = receive.budget(immediate);
+    const auto turn = Time::now();
+    const auto before = accepted_;
+    bool drained = false;
+    for (size_t attempt = 0; accepted_ - before < budget && attempt < 2 * ReceiveDrain::ceiling; ++attempt) {
+      if (attempt && Time::now() - turn > 500us) break;
+      const auto seen = accepted_;
+      advance(events, pin, buf, tun, internet);
+      if (accepted_ == seen && (ep.idle() || budget == 1)) { drained = ep.idle(); break; }
+    }
+    receive.observe(accepted_ - before, drained);
+    return accepted_ - before;
+  }
+  uint64_t accepted_ = 0;
+
   void transmit(int tun, Scratch& scratch, bool internet, bool finish, int budget) {
     auto frame = std::span(scratch).subspan<16 - single_header>();
     auto buf = frame.subspan<single_header, max_packet>();
     const auto leased = lease_route(local_slot);
+#ifdef FW_PATH_COUNTERS
+    uint64_t taken = 0;
+    struct Turn { uint64_t& n; ~Turn() { path_counters.took(n); } } turn{taken};
+#endif
+    // A refused datagram loses only its own packet. Only a failed write ends
+    // the association. Neither outcome may be retried with the same bytes.
+    auto send = [&](Bytes record) {
+      if (record.empty()) { FW_COUNT(out_denied, 1); return; }
+      require(ep.send(record) != Sent::failed, "packet send");
+    };
     while (budget--) {
       require(state->valid(Time::now()) && ep.ready(), "expired");
       auto n = read(tun, buf.data(), buf.size());
-      if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+      FW_COUNT(adapter_reads, 1);
+      if (n < 0 && (errno == EAGAIN || errno == EINTR)) { FW_COUNT(adapter_empty, 1); return; }
       require(n > 0, "adapter closed");
-      if (size_t(n) > inner_mtu) continue;
-      if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) continue;
+      if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+      FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
+      if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) { FW_COUNT(out_denied, 1); continue; }
       if (dual && buf[0] >> 4 == 6) {
-        auto record = encode_v6(frame.first(single_header + n), assignment.slot(), false);
-        if (!record.empty()) require(ep.write(record), "packet send");
+        send(encode_v6(frame.first(single_header + n), assignment.slot(), false));
         continue;
       }
       Route route{leased.destination, leased.source};
-      if (internet && !exit_route(route, Bytes(buf).first(n), false)) continue;
+      if (internet && !exit_route(route, Bytes(buf).first(n), false)) { FW_COUNT(out_denied, 1); continue; }
       if (internet && finish) finish_tcp_checksum(buf.first(n));
       if (local_slot != assignment.slot()) {
-        if (!route.permits(Bytes(buf).first(n))) continue;
+        if (!route.permits(Bytes(buf).first(n))) { FW_COUNT(out_denied, 1); continue; }
         map_host(buf.first(n), false, assignment.slot());
         route.destination = lease_route(assignment.slot()).source;
       }
-      auto record = encode_single_in_place(frame.first(single_header + n), route);
-      if (!record.empty()) require(ep.write(record), "packet send");
+      send(encode_single_in_place(frame.first(single_header + n), route));
     }
   }
 };

@@ -9,10 +9,14 @@
 #elif !defined(FW_AEGIS_LONDON) && !defined(FW_AEGIS_LOOPBACK)
 #error "AEGIS records require an isolated test target"
 #endif
+#if defined(FW_GATEWAY_FIXTURE) && !(defined(FW_KERNEL_GATEWAY) && defined(FW_PATH_COUNTERS))
+#error "The descriptor fixture is limited to instrumented gateway tests"
+#endif
 #include "cipher_policy.hpp"
 #include "fortiswire.hpp"
 #include "loopback.hpp"
 #include "record.hpp"
+#include "path_counters.hpp"
 #include <aegis.h>
 #ifdef FW_KERNEL_GATEWAY
 #include <sys/ioctl.h>
@@ -97,6 +101,7 @@ class Records {
   Direction *tx_ = nullptr, *rx_ = nullptr;
   uint32_t next_ = 0, highest_ = 0;
   uint64_t seen_ = 0;
+  bool idle_ = false;
   static void nonce(Direction& d, const Byte* prefix) {
     std::memcpy(d.nonce + 12, prefix + 1, 4);
   }
@@ -125,8 +130,21 @@ class Records {
     // The kernel is now the only sequence owner, even if installation fails.
     tx_ = rx_ = nullptr;
     OPENSSL_cleanse(&keys_, sizeof keys_);
+#ifdef FW_GATEWAY_FIXTURE
+    // Test builds only. A local datagram socket stands in for the session
+    // descriptor, so descriptor errors can be forced without a driver. The
+    // exported keys are already erased and no record protection is applied.
+    int domain = 0, type = 0;
+    socklen_t size = sizeof(int);
+    const bool local = !getsockopt(control, SOL_SOCKET, SO_TYPE, &type, &size) && type == SOCK_DGRAM &&
+                       !getsockopt(control, SOL_SOCKET, SO_DOMAIN, &domain, &size) && domain == AF_UNIX;
+    gateway_ = local ? fcntl(control, F_DUPFD_CLOEXEC, 3) : -1;
+    const int result = gateway_ < 0 ? -1 : 0;
+    (void)udp;
+#else
     gateway_ = ioctl(control, _IO('F', 0x72));
     const int result = gateway_ < 0 ? -1 : ioctl(gateway_, _IOW('F', 0x71, Request), &req);
+#endif
     OPENSSL_cleanse(&req, sizeof req);
     if (result != 0) {
       if (gateway_ >= 0) ::close(gateway_);
@@ -137,6 +155,11 @@ class Records {
   }
 #endif
   bool received() const { return seen_ != 0; }
+  // Sequences the peer has provably spent. Exact up to trailing loss. With
+  // the kernel as record owner this stays at one and callers count instead.
+  uint32_t peer_sequences() const { return seen_ ? highest_ + 1 : 0; }
+  // True when the last read found nothing queued, as opposed to a rejected record.
+  bool idle() const { return idle_; }
   bool start(SSL* ssl, fortiswire::Profile profile) {
 #ifdef FW_AEGIS_MANAGED
     constexpr char label[] = "EXPORTER-FortisWire-Gateway-AEGIS-128L-v1";
@@ -171,23 +194,29 @@ class Records {
     return n == sizeof request;
   }
 #endif
-  bool write(int fd, Bytes plain) {
+  // Every outcome except an early refusal has consumed one sequence.
+  Sent write(int fd, Bytes plain) {
 #ifdef FW_KERNEL_GATEWAY
     if (gateway_ >= 0) {
-      if (plain.empty() || plain.size() > max_plain) return false;
+      if (plain.empty() || plain.size() > max_plain) return Sent::failed;
       const auto written = ::write(gateway_, plain.data(), plain.size());
+      FW_COUNT(send_calls, 1);
       // UDP backpressure consumes the nonce. Drop only this IP packet, never
       // retry its sequence or mask a lost control message or expired lease.
-      if (written < 0 && (errno == EAGAIN || errno == ENOBUFS) && plain.front() == 1) return true;
-      if (written != ssize_t(plain.size())) return false;
+      if (written < 0 && (errno == EAGAIN || errno == ENOBUFS)) {
+        FW_COUNT(sequences, 1);
+        return plain.front() == 1 ? Sent::dropped : Sent::failed;
+      }
+      if (written != ssize_t(plain.size())) return Sent::failed;
+      FW_COUNT(sequences, 1);
       if (!sent_packet_ && plain.front() == 1) {
         sent_packet_ = true;
         std::fprintf(stderr, "FortisWire kernel sent IP record\n");
       }
-      return true;
+      return Sent::delivered;
     }
 #endif
-    if (!tx_ || next_ >= limit || plain.empty() || plain.size() > max_plain) return false;
+    if (!tx_ || next_ >= limit || plain.empty() || plain.size() > max_plain) return Sent::failed;
     std::array<Byte, header + max_plain + tag> wire;
     wire[0] = marker;
     const uint32_t seq = htonl(next_++);
@@ -195,14 +224,18 @@ class Records {
     nonce(*tx_, wire.data());
     auto* body = wire.data() + header;
     if (aegis128l_encrypt_detached(body, body + plain.size(), tag, plain.data(), plain.size(),
-                                  wire.data(), header, tx_->nonce, tx_->key) != 0) return false;
+                                  wire.data(), header, tx_->nonce, tx_->key) != 0) return Sent::failed;
+    FW_COUNT(sequences, 1);
     const size_t n = header + plain.size() + tag;
-    return send(fd, wire.data(), n, 0) == ssize_t(n);
+    const auto sent = send(fd, wire.data(), n, 0);
+    FW_COUNT(send_calls, 1);
+    return sent == ssize_t(n) ? Sent::delivered : Sent::failed;
   }
   Bytes read(int fd, std::span<Byte, 16384> out) {
 #ifdef FW_KERNEL_GATEWAY
     if (gateway_ >= 0) {
       auto n = ::read(gateway_, out.data(), out.size());
+      idle_ = n < 0 && errno == EAGAIN;
       if (n < 0 && (errno == EBADMSG || errno == EAGAIN || errno == EINTR)) return {};
       require(n > 0 && size_t(n) <= max_plain, "kernel receive");
       seen_ = 1;
@@ -217,6 +250,7 @@ class Records {
     // Extra byte makes truncated oversized datagrams distinguishable.
     std::array<Byte, header + max_plain + tag + 1> wire;
     const auto n = recv(fd, wire.data(), wire.size(), 0);
+    idle_ = n < 0;
     if (n <= ssize_t(header + tag) || n >= ssize_t(wire.size()) || wire[0] != marker) return {};
     uint32_t seq;
     std::memcpy(&seq, wire.data()+1, 4);

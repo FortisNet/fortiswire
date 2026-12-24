@@ -33,4 +33,26 @@ struct Drain {
   }
 };
 
+// Records taken from one socket wakeup. The scalar default of one never
+// issues a read that can find the socket empty. A larger maximum is opt-in.
+// The budget grows only on evidence of a backlog: the previous turn used its
+// whole budget and this wakeup did not have to wait. It falls back to the
+// observed depth as soon as a read finds nothing. No turn waits for a record.
+struct ReceiveDrain {
+  static constexpr size_t ceiling = 8;
+  size_t maximum = 1, limit = 1;
+  bool exhausted = false;
+  explicit constexpr ReceiveDrain(size_t burst = 1)
+      : maximum(std::clamp<size_t>(burst, 1, ceiling)) {}
+  size_t budget(bool immediate) {
+    if (exhausted && immediate) limit = std::min(maximum, limit * 2);
+    exhausted = false;
+    return limit;
+  }
+  void observe(size_t taken, bool drained) {
+    if (drained) limit = std::max<size_t>(1, std::min(taken, limit));
+    else exhausted = taken >= limit;
+  }
+};
+
 }  // namespace vpn
