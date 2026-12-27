@@ -48,9 +48,8 @@ struct Rights {
 bool authorized(const Association& peer, unsigned i) {
   if (peer.product) {
     const auto now=std::time(nullptr);
-    const auto& ids=registry::leases.revoked;
     return registry::product_fresh(now) && peer.admission.valid(now) &&
-           std::find(ids.begin(),ids.end(),peer.admission.product_id)==ids.end();
+           registry::leases.accepts(peer.admission.product_id);
   }
   if (!registry::independent(i)) return true;
   const auto now = std::time(nullptr);

@@ -14,11 +14,18 @@
 using namespace vpn;
 using namespace vpn::point;
 using Scratch = std::array<unsigned char, 16384>;
+#ifdef FW_MIXED_LAB
+#include "registry_fixture.hpp"
+// The account lab loads a second client identity and synchronizes the
+// two live associations after their first encrypted round trip.
+void mixed_round_trip(const DeviceAdmission&, unsigned);
+#else
 namespace registry {
 std::vector<unsigned char> admission_key, access_key;
 std::string audience = "192.0.2.1";
 std::array<std::string, max_devices> loaded;
 }
+#endif
 #include "gateway_association.hpp"
 
 struct SocketPair {
@@ -35,10 +42,14 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
   SocketPair ctl(SOCK_STREAM), tun(SOCK_DGRAM), sink(SOCK_DGRAM);
   Credentials keys("server",device_suites(),BufferMode::compact,fortiswire::Profile::internet);
   if (product) keys.configure_listener(adaptive::configure);
-  PeerCertificate pin("client.pem");
+  std::string prefix;
+#ifdef FW_MIXED_LAB
+  if (local==4) prefix="paid/";
+#endif
+  PeerCertificate pin((prefix+"client.pem").c_str());
   Association remote(std::move(link.b),keys,test_slot);
   remote.product = product;
-  Supervisor client{ctl.fd[1],ctl.fd[1],"",true};
+  Supervisor client{ctl.fd[1],ctl.fd[1],prefix,true};
   client.admission = ticket;
   std::thread worker;
   pid_t child = -1;
@@ -150,6 +161,9 @@ void attempt(const std::string& ticket, bool expected, bool product = false, uns
         require(poll(&back,1,1000)==1 && read(tun.fd[0],scratch.data(),scratch.size())==128,"return delivery");
         route.destination=lease_route(test_slot).source;
         received=route.permits(Bytes(scratch).first(128));
+#ifdef FW_MIXED_LAB
+        if (received) mixed_round_trip(remote.admission,local);
+#endif
       }
     }
   } catch (const std::runtime_error& e) {

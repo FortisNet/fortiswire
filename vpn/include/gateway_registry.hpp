@@ -199,6 +199,10 @@ int manage() {
     publish(dir.fd, "deny-" + id, "revoked\n");
   } else {
     require(verb == "grant" && !denied(id), "invalid or retired grant");
+    if (product_pool && index>=3 && index<31) {
+      auto checkpoint = read_file(lease_file,true);
+      require(checkpoint.empty() || !parse_leases(checkpoint).coordinated,"reserved app route");
+    }
     auto old = active(index);
     require(old.empty() || old == id, "occupied slot");
     for (unsigned i = 0; i < max_devices; ++i)

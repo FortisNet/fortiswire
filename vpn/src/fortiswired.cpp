@@ -246,8 +246,14 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
     if (argc == 2 && std::string_view(argv[1]) == "--authority-update") return registry::update_authority();
     if (argc == 2 && std::string_view(argv[1]) == "--leases") {
-      registry::config();
-      return registry::accept_leases();
+      const auto config = registry::config();
+      return registry::accept_leases([&] {
+        // A signed file on disk is insufficient while the supervisor is
+        // down. Check its live capacity lock under the checkpoint lock.
+        const auto live = gateway_capacity::running();
+        require(config.size()==34 && live.provisioned==32 && live.reserved,
+                "expected a running 32-slot app gateway");
+      });
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--capacity") {
       try {
