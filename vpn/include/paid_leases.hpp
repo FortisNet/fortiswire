@@ -36,18 +36,33 @@ Leases parse_leases(const std::string& body) {
   return result;
 }
 
-void refresh_leases() {
-  if (!paid) return;
+// The highest revision adopted by this process. It outlives a cleared
+// snapshot, so an older file refused once stays refused.
+unsigned long long lease_floor{};
+
+void adopt_leases(const std::string& value) {
   try {
-    check_authority();
-    auto value = read_file(lease_file, true);
     if (value.empty()) { leases = {}; return; }
     auto next = parse_leases(value);
-    require(next.revision >= leases.revision, "lease rollback");
+    require(next.revision >= lease_floor, "lease rollback");
+    lease_floor = next.revision;
     leases = std::move(next);
   } catch (const std::runtime_error&) {
     leases = {};
   }
+}
+
+void refresh_leases() {
+  if (!paid) return;
+  std::string value;
+  try {
+    check_authority();
+    value = read_file(lease_file, true);
+  } catch (const std::runtime_error&) {
+    leases = {};
+    return;
+  }
+  adopt_leases(value);
 }
 
 bool product_pool = false;

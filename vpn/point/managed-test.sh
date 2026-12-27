@@ -81,8 +81,14 @@ check_managed() {
   change_pin revoke 1 client
   probe "$c"
   finish "$c"
+  vpn drain | grep '"drain":true'
   docker exec "$b" python3 -B /point/pool_failure.py broker-restart
+  if vpn resume; then exit 1; fi
   start_pool
+  await_file "$c" control
+  docker exec "$c" python3 -B /point/pool_check.py reject
+  vpn status | grep '"drain":true'
+  vpn resume | grep '"available":2'
   exercise "$c" 192.0.2.3
   docker exec "$a" python3 -B /point/pool_check.py reject
   probe "$c"

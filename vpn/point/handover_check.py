@@ -60,6 +60,12 @@ def run(local, server):
                   "client adapter replaced")
 
         exchange()
+        if os.getenv("FW_HANDOVER_DRAIN") == "1":
+            Path("tcp-open").touch()
+            deadline = time.monotonic() + 8
+            while not Path("tcp-drain").exists():
+                check(time.monotonic() < deadline, "waiting for drain")
+                time.sleep(.025)
         bad = start(41502, "wrong")
         try:
             offer(bad)

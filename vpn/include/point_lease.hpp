@@ -4,7 +4,12 @@
 
 namespace vpn::point {
 // Slot zero is reserved for the legacy fixed pair. The gateway owns .2.
+#ifdef FW_LAB_MAX_DEVICES
+static_assert(FW_LAB_MAX_DEVICES >= 32 && FW_LAB_MAX_DEVICES <= 128);
+constexpr Byte max_devices = FW_LAB_MAX_DEVICES;
+#else
 constexpr Byte max_devices = 32;
+#endif
 constexpr Byte client_host(unsigned slot) {
   if (!slot || slot > max_devices) throw std::invalid_argument("invalid device slot");
   return slot == 1 ? 1 : Byte(slot + 1);

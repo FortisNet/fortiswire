@@ -136,3 +136,58 @@ From Node run `FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 FW_CHURN_TEST=1 sh vpn/point
 Run `FW_SHARED_GATEWAY=yes FW_CAPACITY_TEST=1 sh vpn/point/linux-test.sh` for the full 32-slot check. The harness creates 32 disposable P-256 signing keys and pins, one isolated Linux client namespace and one gateway namespace. Client workers share the same allowed outer address and use separate ports and datagram adapters. The shared server creates 32 actual TUN interfaces. Each client checks its assigned slot before granting. All 32 must be ready before the first round of DNS. In each of 16 rounds, every slot issues a query before the clients validate all replies. The responder checks the source address against the slot-specific source port. The test requires all 32 server interfaces to disappear after client teardown.
 
 This checks simultaneous admission and delivery at the current reservation limit. The client adapters are socket pairs, so this test does not model the routing tables of 32 separate devices. It supplies no bandwidth or connection-rate guarantee. The smaller two-device fixture tests real TUNs on both sides.
+
+## Stage 2.9 — Live capacity and drain tests
+
+The managed supervisor owns the limit across all packet workers. The
+[policy](../include/capacity_policy.hpp) computes the remaining capacity.
+The [Linux implementation](../include/gateway_capacity.hpp) counts open
+server interfaces, serializes policy changes and hands the result to the
+[supervisor](../include/shared_gateway.hpp). No new network management
+port is opened. See the sibling Node OS checkout at
+`docs/fortiswire-managed-gateway.md` for the operator commands.
+
+Run the following from the FortisWire root with Docker, Linux TUN, the
+local test images and OpenSSL 3. Use a fresh shell. Set
+`FW_NATIVE_CONTROLLER` to the absolute path of a matching static Linux
+Node OS controller to exercise the installed CLI wrappers. With it unset,
+tests call the same gateway command directly.
+
+```sh
+set -eu
+work=$(mktemp -d)
+for profile in standard large; do
+  flags="-Iinclude -Ibench -Itests"
+  if test "$profile" = large; then flags="$flags -DFW_LAB_MAX_DEVICES=128"; fi
+  docker run --rm --network none --cap-drop ALL --user "$(id -u):$(id -g)" \
+    -v "$PWD/vpn:/lab:ro" -v "$work:/out" -w /lab fw-core:local \
+    make -j2 OUT="/out/$profile" CPPFLAGS="$flags" \
+    LDLIBS="-static -lssl -lcrypto -ldl" fortis-link fortiswired
+done
+sh vpn/point/capacity-profiles.sh "$work/standard/fortiswired" "$work/large/fortiswired"
+export FW_SHARED_GATEWAY=yes FW_MANAGED_TEST=1
+FW_POOL_TEST=1 sh vpn/point/linux-test.sh "$work/standard/fortis-link"
+FW_PAID_TEST=1 FW_POOL_TEST=1 sh vpn/point/linux-test.sh "$work/standard/fortis-link"
+for n in 32 48 64 96 128; do
+  profile=large
+  if test "$n" = 32; then profile=standard; fi
+  FW_CAPACITY_TEST=1 FW_TEST_SLOTS="$n" sh vpn/point/linux-test.sh "$work/$profile/fortis-link"
+done
+```
+
+Each profile starts at 32 and provisions a private pool of pinned devices.
+The test raises the limit to the pool size, verifies eight DNS exchanges
+per device, halves the limit and drains the gateway. Every device must
+complete eight more exchanges. After disconnect, both the kernel and the
+CLI must report zero open customer tunnels. Resume restores the reduced
+limit. At 32 the harness also races 32 authenticated requests for seven
+places and checks concurrent writes, invalid commands and unsafe files.
+
+The two-device test exercises fresh tunnel denial, same-tunnel handover
+during drain, revocation, crash recovery and resume. The paid test checks
+signed snapshots and revocation separately. The profile test runs with
+loopback only and checks monitor accounting without a live monitor.
+
+Only disposable private gateways can start above 32. Never distribute the
+large build. These tests provide functional evidence for Linux TUNs.
+They do not qualify larger public exits, mobile clients or paid capacity.

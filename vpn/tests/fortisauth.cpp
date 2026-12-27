@@ -96,6 +96,33 @@ int main() {
   catch (const std::runtime_error&) { malformed=true; }
   require(malformed,"malformed withdrawal accepted");
   require(grant.ends[31] == now+900 && grant.ends[0] == now+60, "capacity");
+  // A snapshot older than one already adopted stays refused on every later
+  // refresh. The refusal clears the leases and keeps the floor.
+  {
+    auto snapshot = [&](unsigned revision) {
+      return "FortisWire-v1 192.0.2.1 " + std::to_string(revision) + " " + std::to_string(now) + "\n";
+    };
+    registry::leases = {};
+    registry::lease_floor = 0;
+    registry::adopt_leases(snapshot(5));
+    require(registry::leases.revision == 5, "first snapshot");
+    for (int refresh = 0; refresh < 3; ++refresh) {
+      registry::adopt_leases(snapshot(4));
+      require(!registry::leases.revision && registry::lease_floor == 5, "lease rollback adopted");
+    }
+    registry::adopt_leases(snapshot(5));
+    require(registry::leases.revision == 5, "the current snapshot again");
+    registry::adopt_leases("FortisWire-v1 192.0.2.1 nonsense\n");
+    registry::adopt_leases(snapshot(4));
+    require(!registry::leases.revision, "rollback after a malformed snapshot");
+    registry::adopt_leases({});
+    registry::adopt_leases(snapshot(4));
+    require(!registry::leases.revision, "rollback after a missing snapshot");
+    registry::adopt_leases(snapshot(6));
+    require(registry::leases.revision == 6 && registry::lease_floor == 6, "a newer snapshot");
+    registry::leases = {};
+    registry::lease_floor = 0;
+  }
   require(pin.size() == 64 && pin != key, "dedicated ticket key");
   std::vector<unsigned char> pk;
   for (size_t i=0; i<pin.size(); i+=2)

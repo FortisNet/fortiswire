@@ -208,3 +208,20 @@ See [direct product admission and London test evidence](../docs/direct-product-a
 Keep `include/fortisauth_product.hpp` byte-identical to
 `fortisauth/include/fortisauth/product.hpp`. Run `make check-admission`
 with the matching account-page fixture to test the encrypted handshake.
+
+### Isolated worker capacity comparison
+
+From the FortisWire root, prepare the pinned OpenSSL archive with
+`sh scripts/fetch-openssl.sh` and run
+`FW_SCALE_CAPACITY=1 sh vpn/bench/run-scale.sh /tmp/worker-capacity`
+with a fresh output path. This uses the existing qualification builder,
+a 436 MiB container limit and isolated local UDP. The report compares
+32, 48 and 64 encrypted peers in both buffer modes over three trials.
+Each peer sends and receives 12,000 measured 256-byte packets per trial.
+Each direction verifies sequence and peer ID. A separate, unloaded ping
+test supplies latency. The default larger-fleet benchmark is unchanged.
+
+These are shared worker measurements. The client and server share one
+container. No Linux internet forwarding, real point leases, paid traffic,
+recovery under node loss or mobile connections are exercised. Do not set
+a production gateway limit from this report alone.

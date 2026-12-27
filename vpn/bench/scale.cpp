@@ -9,7 +9,13 @@
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+// The capacity fixture runs longer. Leave room for the final latency
+// probes because the synthetic packet uses a 16-bit sequence field.
+#ifdef FW_SCALE_CAPACITY
+constexpr unsigned rounds = 12000;
+#else
 constexpr unsigned rounds = 16;
+#endif
 constexpr unsigned packet_size = 256;
 
 struct Memory {

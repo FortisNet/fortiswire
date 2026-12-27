@@ -5,6 +5,7 @@
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
 #include "device_admission.hpp"
+#include "peer_sources.hpp"
 #include <linux/if_tun.h>
 #include <net/if.h>
 #include <sys/ioctl.h>
@@ -16,6 +17,9 @@
 #include <ctime>
 #include <sstream>
 #include <sys/file.h>
+#include "capacity_policy.hpp"
+#include <charconv>
+#include <syslog.h>
 #include <openssl/x509v3.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -81,59 +85,6 @@ class Adapter {
   }
 };
 
-// The configured address constrains admission. Only a verified certificate
-// and a reciprocal protected acknowledgement can cause the route to go up.
-void listen_on(Socket& udp, const sockaddr_in& local) {
-  require(bind(udp.fd(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0, "listen");
-}
-
-// A slot may have several operator-approved uplinks. Only a fresh
-// authenticated association can replace its current transport.
-class PeerSources {
-  std::array<in_addr_t, 4> sources_{};
-  size_t count_ = 0;
-
- public:
-  bool roaming = false;
-  bool allows(in_addr peer) const {
-    for (size_t i = 0; i < count_; ++i)
-      if (sources_[i] == peer.s_addr) return true;
-    return false;
-  }
-
-  static PeerSources parse(std::string_view list, in_addr local) {
-    PeerSources result;
-    if (list == "roam") {
-      result.roaming = true;
-      return result;
-    }
-    for (;;) {
-      auto end = list.find(',');
-      require(result.count_ < result.sources_.size(), "too many gateway sources");
-      auto ip = address(std::string(list.substr(0, end)).c_str(), "1").sin_addr;
-      require(ip.s_addr != local.s_addr && !result.allows(ip), "distinct endpoints");
-      result.sources_[result.count_++] = ip.s_addr;
-      if (end == list.npos) return result;
-      list.remove_prefix(end + 1);
-    }
-  }
-};
-
-bool select_peer(Socket& udp, const PeerSources& allowed) {
-  sockaddr_in peer{};
-  socklen_t size = sizeof(peer);
-  unsigned char first{};
-  auto bytes = recvfrom(udp.fd(), &first, 1, MSG_PEEK | MSG_TRUNC, reinterpret_cast<sockaddr*>(&peer), &size);
-  if (bytes < 0 && (errno == EAGAIN || errno == EINTR)) return false;
-  require(bytes >= 0, "receive");
-  if (!allowed.allows(peer.sin_addr) || !peer.sin_port || bytes < 25 || bytes > 1500 || first != 22) {
-    recv(udp.fd(), &first, 1, 0);
-    return false;
-  }
-  require(connect(udp.fd(), reinterpret_cast<sockaddr*>(&peer), size) == 0, "connect");
-  return true;
-}
-
 struct Child {
   pid_t pid;
   explicit Child(pid_t id) : pid(id) {}
@@ -150,19 +101,9 @@ struct Child {
 };
 
 #include "gateway_registry.hpp"
+#include "gateway_capacity.hpp"
 
-// Operator-owned credential directory. A marker of any type (even a
-// dangling symlink) denies the slot. Unexpected lookup errors fail closed.
-bool admitted(unsigned index) {
-  if (registry::managed) {
-    if (registry::direct(index)) return registry::product_fresh(std::time(nullptr));
-    auto id = registry::active(index);
-    return !id.empty() && registry::permitted(index,id) && (registry::loaded[index].empty() || registry::loaded[index] == id);
-  }
-  struct stat info{};
-  auto marker = "revoked-" + std::to_string(index + 1);
-  return lstat(marker.c_str(), &info) < 0 && errno == ENOENT;
-}
+#include "slot_admission.hpp"
 
 void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool internet) {
   Adapter tun(index);
@@ -218,22 +159,6 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool interne
   }
   send(channel.fd, "X", 1, MSG_NOSIGNAL);
 }
-// Each device has a dedicated port, pin and address reservation. Clients
-// behind the same NAT can use independent leases. Bind all ports before
-// starting any supervisor, so a bad configuration cannot partially start.
-struct Device {
-  std::optional<Socket> udp{std::in_place};
-  sockaddr_in local;
-  PeerSources allowed;
-  std::optional<PeerCertificate> pin;
-  bool internet = false;
-};
-
-void reusable(Socket& socket) {
-  int yes = 1;
-  require(!setsockopt(socket.fd(), SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)), "gateway bind");
-}
-
 #include "shared_gateway.hpp"
 
 void service(Device& device, unsigned index) {
@@ -324,6 +249,14 @@ int main(int argc, char** argv) {
       registry::config();
       return registry::accept_leases();
     }
+    if (argc >= 2 && std::string_view(argv[1]) == "--capacity") {
+      try {
+        return gateway_capacity::command(argc - 2, argv + 2);
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "VPN capacity command failed (%s)\n", error.what());
+        return 1;
+      }
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
     std::vector<std::string> config;
     std::vector<char*> args;
@@ -350,6 +283,8 @@ int main(int argc, char** argv) {
             "lab only: fortiswired [--pool|--exit] LOCAL BASE_PORT CLIENT_IP ...");
     if (pooled) { --argc; ++argv; }
     auto count = unsigned(argc - 3);
+    require(count <= 32 || (lab && !std::strcmp(lab, "yes") && !internet && !registry::paid),
+            "larger profiles require a disposable private gateway");
     auto local = address(argv[1], argv[2]);
     auto base = ntohs(local.sin_port);
     require(count <= max_devices && base >= 1024 && base + count <= 65536, "port or device limit");
@@ -361,7 +296,7 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < count; ++i) {
       auto& device = devices[i];
       device.internet = internet;
-      require(registry::managed || (!std::strchr(argv[i + 3], ',') && std::strcmp(argv[i + 3], "roam")), "single lab peer required");
+      require(registry::managed || single_lab_source(argv[i + 3]), "single lab peer required");
       device.allowed = PeerSources::parse(argv[i + 3], local.sin_addr);
       device.local = local;
       device.local.sin_port = htons(base + i);

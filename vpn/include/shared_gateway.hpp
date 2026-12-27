@@ -443,6 +443,9 @@ void shared_gateway(std::vector<Device>& devices) {
     channels.push_back(std::make_unique<File>(std::exchange(supervisor.fd, -1)));
   }
   for (auto& d : devices) d.udp.reset();
+  const auto profile = gateway_capacity::profile(unsigned(devices.size()));
+  std::optional<gateway_capacity::Owner> owner;
+  if (registry::managed) owner.emplace(profile);
   std::vector<pollfd> waits(workers);
   while (!stopping) {
     for (unsigned k = 0; k < workers; ++k) waits[k] = {channels[k]->fd, POLLIN, 0};
@@ -457,8 +460,11 @@ void shared_gateway(std::vector<Device>& devices) {
       require(recv(channel, &slot, 1, 0) == 1 && slot && slot <= devices.size() &&
               (slot - 1) % workers == k, "gateway worker lost");
       try {
+        std::optional<gateway_capacity::Lock> lock;
+        if (registry::managed) lock.emplace(LOCK_SH | LOCK_NB);
         registry::refresh_leases();
         require(admitted(slot - 1), "revoked");
+        if (registry::managed) gateway_capacity::admit(profile, slot);
         Adapter tun(slot - 1);
         tun.activate(slot, devices.front().internet && dual_stack());
         Rights reply;

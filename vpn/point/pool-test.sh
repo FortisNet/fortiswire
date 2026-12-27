@@ -16,7 +16,7 @@ if test "${FW_MANAGED_TEST:-0}" = 1; then
 fi
 start_pool() {
   if test "${FW_MANAGED_TEST:-0}" = 1; then
-    docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; unset FORTIS_DISPOSABLE_LAB; exec ./fortiswired --gateway 2>daemon.log'
+    docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; unset FORTIS_DISPOSABLE_LAB; export FW_GATEWAY_WORKERS=1; exec ./fortiswired --gateway 2>daemon.log'
     return
   fi
   docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired --pool "$1" 41202 "$2" "$3" 2>daemon.log' sh "$server" "$client" "$second"
@@ -145,8 +145,29 @@ if test "${FW_SAMPLE_POOL:-0}" = 1; then
   finish "$c"
   exit 0
 fi
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  . ./point/slots.sh
+  vpn status | grep '"connected":2'
+  for n in 0 01 3 64 -1 +1 2.0 4294967296 ''; do
+    if vpn slots set "$n"; then exit 1; fi
+  done
+  vpn slots set 1 | grep '"draining":1'
+  probe "$a"
+  probe "$c"
+fi
 finish "$a"
 probe "$c"
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  vpn slots | grep '"available":0,"draining":0'
+  docker exec "$a" python3 -B /point/pool_check.py reject
+  vpn drain | grep '"draining":1'
+  vpn slots set 2 | grep '"drain":true'
+  vpn drain | grep '"revision":3'
+  docker exec "$a" python3 -B /point/pool_check.py reject
+  probe "$c"
+  vpn resume | grep '"available":1'
+  vpn stats | grep '"revision":4'
+fi
 docker exec "$b" test ! -e /sys/class/net/fwpoint0
 docker exec "$b" test -e /sys/class/net/fwpoint1
 exercise "$a" 192.0.2.1
@@ -161,10 +182,20 @@ if test "${FW_SHARED_GATEWAY:-no}" = yes; then
   for suffix in pem key; do
     docker exec -i "$a" sh -ec 'umask 077; cat > "wrong/client.$1"' sh "$suffix" <"$tmp/alternate.$suffix"
   done
-  docker exec "$a" python3 -B /point/handover_check.py "$client" "$server" || {
-    docker exec "$b" cat daemon.log
-    exit 1
-  }
+  if test "${FW_MANAGED_TEST:-0}" = 1; then
+    docker exec -e FW_HANDOVER_DRAIN=1 "$a" python3 -B /point/handover_check.py "$client" "$server" &
+    handover=$!
+    await_file "$a" tcp-open
+    vpn drain | grep '"draining":2'
+    docker exec "$a" touch tcp-drain
+    wait "$handover"
+    vpn resume | grep '"drain":false'
+  else
+    docker exec "$a" python3 -B /point/handover_check.py "$client" "$server" || {
+      docker exec "$b" cat daemon.log
+      exit 1
+    }
+  fi
   probe "$c"
   finish "$c"
 fi
