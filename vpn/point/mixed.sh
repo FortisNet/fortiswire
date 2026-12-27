@@ -1,0 +1,74 @@
+# Sourced by linux-test.sh on its private Docker bridge. Neither gateway
+# receives an issuer private key. Tickets stay in disposable directories.
+test "${FW_MANAGED_TEST:-0}" = 1
+test "${FW_SHARED_GATEWAY:-no}" = yes
+c=$(start)
+second=$(addr "$c")
+install_role "$c" client fortis-link
+"$FW_MIXED_GENERATOR" "$tmp" "$server"
+docker exec -i "$b" sh -ec '
+  state=/var/lib/fortis/fortiswire
+  mkdir -p "$state"; chmod 711 "$state"
+  cp ca.pem server.key server.pem "$state/"
+  cd "$state"; chmod 600 server.key
+  cp ca.pem product-ca.pem; chmod 644 product-ca.pem
+  read -r grant; read -r admission
+  echo "fortisauth-v1 $grant" >lease.pub
+  echo "dual-v1 $admission" >admission.pub
+  printf "token-exit %s" "$1" >gateway.conf
+  for i in $(seq 1 32); do printf " %s,%s" "$2" "$3" >>gateway.conf; done
+' sh "$server" "$client" "$second" <"$tmp/public"
+apply_checkpoint() {
+  reply=$(docker exec -i "$b" ./fortiswired --leases <"$tmp/$1")
+  test "$reply" = "ok leases $2" || { echo "Unexpected capacity $reply"; exit 1; }
+}
+if docker exec -i "$b" ./fortiswired --leases <"$tmp/both" 2>/dev/null; then
+  echo "Offline supervisor acknowledged capacity"; exit 1
+fi
+docker exec -d "$b" sh -ec 'exec ./fortiswired --gateway 2>daemon.log'
+logs() {
+  docker exec "$b" cat daemon.log
+  for id in "$a" "$c"; do docker exec "$id" cat link.log || :; done
+}
+connect_peer() {
+  (cd "$tmp/$3"; COPYFILE_DISABLE=1 tar $tar_options -cf - .) |
+    docker exec -i "$1" tar --no-same-owner -xf -
+  docker exec -d "$1" sh -ec 'exec python3 -B /point/mixed.py "$1" "$2" 2>link.log' sh "$2" "$server"
+  for i in $(seq 1 100); do
+    if docker exec "$1" test -e live; then return; fi
+    sleep .1
+  done
+  logs; exit 1
+}
+# With the entire pool busy, the last connection also exercises the
+# listener's own local route. All clients still request logical slot 29.
+last=4
+last_paid=3
+if test "${FW_MIXED_FULL:-0}" = 1; then last=30; last_paid=14; fi
+check_traffic() {
+  docker exec "$b" sh -ec '
+    for i in $(seq 3 "$1"); do
+      cat "/sys/class/net/fwpoint$i/statistics/rx_packets" >"before$i"
+    done
+    sleep .6
+    for i in $(seq 3 "$1"); do
+      test "$(cat /sys/class/net/fwpoint$i/statistics/rx_packets)" -gt "$(cat before$i)"
+    done
+  ' sh "$1" || { logs; exit 1; }
+}
+sleep .6
+apply_checkpoint both 28
+sleep .4
+connect_peer "$a" "$client" paid
+connect_peer "$c" "$second" free
+check_traffic "$last"
+docker exec "$b" ./fortiswired --capacity drain
+apply_checkpoint draining 0
+check_traffic "$last"
+apply_checkpoint paid-only 0
+sleep .8
+docker exec "$b" sh -ec '
+  for i in $(seq "$1" "$2"); do test ! -e "/sys/class/net/fwpoint$i"; done
+' sh "$((last_paid+1))" "$last"
+check_traffic "$last_paid"
+echo "Mixed Linux gateway passed: $((last-2)) TUNs, live drain, free withdrawal and $((last_paid-2)) paid streams retained"

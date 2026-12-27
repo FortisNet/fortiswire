@@ -60,6 +60,10 @@ addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddres
 client=$(addr "$a")
 server=$(addr "$b")
 test -n "$client" && test -n "$server" && test "$server" != "$client"
+if test -n "${FW_MIXED_GENERATOR:-}"; then
+  . ./point/mixed.sh
+  exit 0
+fi
 if test "${FW_CAPACITY_TEST:-0}" = 1; then
   . ./point/capacity.sh
   exit 0
