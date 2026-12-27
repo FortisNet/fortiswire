@@ -3,14 +3,16 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import secrets
+import select
 import socket
 import subprocess
 import sys
+import time
 
 from agent import SERVER, answer, datagram, query, wait_state
 from linux_check import check
 
-SLOTS = range(1, 33)
+SLOTS = range(1, int(os.getenv("FW_TEST_SLOTS", "32")) + 1)
 
 
 def host(slot):
@@ -32,7 +34,7 @@ def dns():
             sock.sendto(answer(data[:2]), source)
 
 
-def exercise(local, server):
+def exercise(local, server, race=False):
     with ExitStack() as stack:
         workers, packets = {}, {}
         for i in SLOTS:
@@ -53,9 +55,30 @@ def exercise(local, server):
             wait_state(process, bytes([i]), 2, None)
         for process in workers.values():
             process.stdin.write(b"G")
+        if race:
+            # All clients have proved their identities. Race four dispatchers
+            # for seven adapters and keep the winners open during the count.
+            time.sleep(1)
+            ready = select.select([p.stdout for p in workers.values()], [], [], 0)[0]
+            winners = [p for p in workers.values() if p.stdout in ready and p.stdout.read(1) == b"R"]
+            check(len(winners) == 7, f"expected 7 winners, got {len(winners)}")
+            for process in winners:
+                process.stdin.write(b"X")
+            for process in winners:
+                check(process.wait(timeout=5) == 0, "winner shutdown")
+            print("32 simultaneous grants across four workers admitted exactly seven clients")
+            return
         for process in workers.values():
             wait_state(process, b"R", 6, None)
-        for _ in range(16):
+        for iteration in range(16):
+            if iteration == 8 and os.getenv("FW_MANAGED_TEST") == "1":
+                # Host lowers the target and drains after half the exchanges.
+                # Every authenticated tunnel must still pass the second half.
+                Path("halfway").touch()
+                deadline = time.monotonic() + 9
+                while not Path("draining").exists():
+                    check(time.monotonic() < deadline, "waiting for CLI drain")
+                    time.sleep(.025)
             tokens = {i: secrets.token_bytes(2) for i in SLOTS}
             for i in SLOTS:
                 packets[i].send(datagram(False, 50000 + i, query(tokens[i]), client=host(i)))
@@ -67,7 +90,7 @@ def exercise(local, server):
             process.stdin.write(b"X")
         for process in workers.values():
             check(process.wait(timeout=5) == 0, "client shutdown")
-        print("32 distinct pinned clients, 512 verified DNS exchanges")
+        print(f"{len(SLOTS)} distinct pinned clients, {16 * len(SLOTS)} verified DNS exchanges")
 
 
 if __name__ == "__main__":
@@ -76,4 +99,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["dns"]:
         dns()
     else:
-        exercise(*sys.argv[1:])
+        exercise(*sys.argv[1:], race=os.getenv("FW_RACE_TEST") == "1")

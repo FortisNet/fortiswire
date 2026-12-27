@@ -4,7 +4,7 @@ CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.hpp tests/*.hpp)
 TESTS = segmented unit single_pass scheduler compact aggregate receiver renew worker transport mobile stream stress
-TESTS += peer_sources exit_policy agent_dns
+TESTS += peer_sources exit_policy agent_dns capacity
 ifeq ($(shell uname -s),Linux)
 TESTS += roaming handover
 endif

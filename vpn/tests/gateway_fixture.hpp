@@ -14,6 +14,10 @@
 #include "point_worker.hpp"
 #include "device_admission.hpp"
 #include "peer_sources.hpp"
+#include "capacity_policy.hpp"
+#include <net/if.h>
+#include <charconv>
+#include <syslog.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -52,6 +56,7 @@ struct Adapter {
   void activate(unsigned, bool = false) {}
 };
 #include "gateway_registry.hpp"
+#include "gateway_capacity.hpp"
 #include "slot_admission.hpp"
 #include "shared_gateway.hpp"
 

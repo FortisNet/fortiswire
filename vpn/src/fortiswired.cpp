@@ -17,6 +17,9 @@
 #include <ctime>
 #include <sstream>
 #include <sys/file.h>
+#include "capacity_policy.hpp"
+#include <charconv>
+#include <syslog.h>
 #include <openssl/x509v3.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -98,6 +101,7 @@ struct Child {
 };
 
 #include "gateway_registry.hpp"
+#include "gateway_capacity.hpp"
 
 #include "slot_admission.hpp"
 
@@ -245,6 +249,14 @@ int main(int argc, char** argv) {
       registry::config();
       return registry::accept_leases();
     }
+    if (argc >= 2 && std::string_view(argv[1]) == "--capacity") {
+      try {
+        return gateway_capacity::command(argc - 2, argv + 2);
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "VPN capacity command failed (%s)\n", error.what());
+        return 1;
+      }
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
     std::vector<std::string> config;
     std::vector<char*> args;
@@ -271,6 +283,8 @@ int main(int argc, char** argv) {
             "lab only: fortiswired [--pool|--exit] LOCAL BASE_PORT CLIENT_IP ...");
     if (pooled) { --argc; ++argv; }
     auto count = unsigned(argc - 3);
+    require(count <= 32 || (lab && !std::strcmp(lab, "yes") && !internet && !registry::paid),
+            "larger profiles require a disposable private gateway");
     auto local = address(argv[1], argv[2]);
     auto base = ntohs(local.sin_port);
     require(count <= max_devices && base >= 1024 && base + count <= 65536, "port or device limit");
