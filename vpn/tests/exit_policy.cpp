@@ -433,7 +433,9 @@ void restricted() {
       }
       for (unsigned port : {5353u, 853u, 54u, 52u, 0u}) {
         auto p = query;
-        write16(p, 22, uint16_t(port));
+        // Bounds-check both bytes when editing the fixture's UDP destination.
+        p.at(22) = Byte(port >> 8);
+        p.at(23) = Byte(port);
         expect(!trial::permitted(p, true), "lookup on another port");
       }
       auto edit = [&](auto change, bool edns = false) {
