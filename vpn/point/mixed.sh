@@ -42,22 +42,28 @@ connect_peer() {
 }
 # With the entire pool busy, the last connection also exercises the
 # listener's own local route. All clients still request logical slot 29.
+first=3
+budget=28
 last=4
 last_paid=3
 if test "${FW_MIXED_FULL:-0}" = 1; then last=30; last_paid=14; fi
+if test "${FW_LONDON_PIN_MIGRATION:-0}" = 1; then
+  # Slots 1..8 remain dedicated even with no connected legacy clients.
+  first=8; last_paid=12; budget=23
+fi
 check_traffic() {
   docker exec "$b" sh -ec '
-    for i in $(seq 3 "$1"); do
+    for i in $(seq "$2" "$1"); do
       cat "/sys/class/net/fwpoint$i/statistics/rx_packets" >"before$i"
     done
     sleep .6
-    for i in $(seq 3 "$1"); do
+    for i in $(seq "$2" "$1"); do
       test "$(cat /sys/class/net/fwpoint$i/statistics/rx_packets)" -gt "$(cat before$i)"
     done
-  ' sh "$1" || { logs; exit 1; }
+  ' sh "$1" "$first" || { logs; exit 1; }
 }
 sleep .6
-apply_checkpoint both 28
+apply_checkpoint both "$budget"
 sleep .4
 connect_peer "$a" "$client" paid
 connect_peer "$c" "$second" free
@@ -71,4 +77,4 @@ docker exec "$b" sh -ec '
   for i in $(seq "$1" "$2"); do test ! -e "/sys/class/net/fwpoint$i"; done
 ' sh "$((last_paid+1))" "$last"
 check_traffic "$last_paid"
-echo "Mixed Linux gateway passed: $((last-2)) TUNs, live drain, free withdrawal and $((last_paid-2)) paid streams retained"
+echo "Mixed Linux gateway passed: $((last-first+1)) TUNs, live drain, free withdrawal and $((last_paid-first+1)) paid streams retained"

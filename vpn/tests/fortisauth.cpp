@@ -76,7 +76,10 @@ int main() {
     auto paid=registry::parse_leases(header+"D2 "+other+"\n");
     require(!paid.accepts(id) && paid.accepts(other),"isolated withdrawal");
     require(!registry::parse_leases(header+"D2 \n").accepts(id),"empty pool");
-    require(registry::app_budget("")==28 && registry::app_budget("24 0 1\n")==20 &&
+    constexpr auto dedicated = registry::dedicated_slots;
+    require(registry::app_budget("")==31-dedicated &&
+            registry::app_budget("24 0 1\n")==23-dedicated &&
+            registry::app_budget("4 0 2\n")==0 &&
             registry::app_budget("32 1 2\n")==0,"live app budget");
   }
   registry::leases=registry::parse_leases(body+"D1 "+id+"\n");
