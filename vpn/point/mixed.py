@@ -60,7 +60,8 @@ with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index
             total = (total >> 16) + (total & 65535)
         struct.pack_into("!H",packet,10,65535-total)
         Path("live").touch()
-        for _ in range(2400):
+        # Keep the lab client alive beyond the ten-minute publisher cutoff.
+        for _ in range(14400):
             if link.poll() is not None:
                 break
             adapter.send(packet)

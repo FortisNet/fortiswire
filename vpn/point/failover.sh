@@ -88,6 +88,7 @@ boot_peer
 apply_checkpoint secondary-recover "$budget"
 b=$primary
 apply_checkpoint recover "$budget"
+issued=$(docker exec "$b" awk 'NR==1 {print $4}' /var/lib/fortis/fortiswire/leases)
 sleep .8
 check_traffic "$last_paid"
 docker exec "$b" test ! -e "/sys/class/net/fwpoint$last"
@@ -110,14 +111,36 @@ connect_peer "$a" "$client" paid
 check_traffic "$last_paid"
 echo "Recovered primary refused stale state and revoked free credential, paid traffic resumed"
 if test "${FW_PUBLISHER_EXPIRY:-0}" = 1; then
-  # Keep the client alive longer than the signed snapshot freshness bound.
-  for i in $(seq 1 75); do
-    if docker exec "$b" test ! -e "/sys/class/net/fwpoint$first"; then break; fi
-    sleep 1
-  done
-  docker exec "$b" test ! -e "/sys/class/net/fwpoint$first"
-  docker exec "$b" grep -q "Admission ended" daemon.log
-  echo "Publisher silence stopped the long-lived product tunnel"
+  # A and B received their last snapshot together. Wait for admission
+  # to close on both. The paid session on A must keep moving packets.
+  sleep 66
+  check_traffic "$last_paid"
+  b=$alternate_path
+  server=$backup
+  (cd "$tmp/paid"; COPYFILE_DISABLE=1 tar $tar_options -cf - .) |
+    docker exec -i "$c" tar --no-same-owner -xf -
+  reject_client "$c" 0 "$second"
+  b=$primary
+  server=$original
+  check_traffic "$last_paid"
+  echo "Publisher silence blocked new admission and retained the paid stream"
+  if test "${FW_FULL_GRACE_TEST:-0}" = 1; then
+    # The regular suite checks the boundary with a virtual clock. This
+    # optional real-clock run verifies retirement without another packet.
+    remaining=$((issued+580-$(date +%s)))
+    test "$remaining" -gt 0
+    sleep "$remaining"
+    check_traffic "$last_paid"
+    echo "Paid traffic verified after 580 seconds of silence"
+    for i in $(seq 1 30); do
+      if docker exec "$b" test ! -e "/sys/class/net/fwpoint$first"; then break; fi
+      sleep 1
+    done
+    docker exec "$b" test ! -e "/sys/class/net/fwpoint$first"
+    age=$(($(date +%s)-issued))
+    test "$age" -ge 600 && test "$age" -le 610 || exit 1
+    echo "Publisher grace expired at snapshot age ${age}s"
+  fi
   clear_clients
   "$FW_MIXED_GENERATOR" "$tmp" "$server" "$backup" resume
   apply_checkpoint resume "$budget"

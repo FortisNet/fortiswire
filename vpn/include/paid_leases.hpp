@@ -106,6 +106,14 @@ void remember_checkpoint() {
 bool product_fresh(long long now) {
   return leases.products && leases.revision > startup_revision && leases.issued<=now+5 && now<leases.issued+65;
 }
+// Only a live association in the coordinated (positive-list) pool may
+// outlast the admission heartbeat. Measure from signed issue time, never
+// from the last packet or a disk reread. A new list replaces the old one.
+bool product_continues(long long now, const std::string& id) {
+  const bool grace = leases.coordinated && leases.revision > startup_revision &&
+                     leases.issued <= now+5 && now < leases.issued+600;
+  return (product_fresh(now) || grace) && leases.accepts(id);
+}
 bool independent(unsigned i) { return !access_key.empty() && i < 31; }
 
 bool listed(unsigned i, const std::string& id, long long now) {
