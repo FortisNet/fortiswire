@@ -61,6 +61,13 @@ bool authorized(const Association& peer, unsigned i, bool established = false) {
 // The shared dispatcher owns these claims on one thread. A renewal can
 // replace only the same device and a device cannot occupy two local slots.
 std::array<std::string,capacity::ceiling> product_owners;
+// Written on the single dispatcher thread and sampled alongside the
+// current associations. Replacing a live association is not a new user.
+struct SessionEvents {
+  unsigned long long opened{}, replaced{}, retired{}, adapter_failures{}, io_failures{};
+};
+SessionEvents events;
+
 struct GatewaySlot {
   bool product = false;
   std::optional<RoamingCookie> cookie;
@@ -88,6 +95,7 @@ struct GatewaySlot {
     }
     candidate->control(now);
     if (product) product_owners[index]=candidate->spki;
+    if (index!=31) ++(current ? events.replaced : events.opened);
     current = std::move(candidate);
     std::fprintf(stderr, "Private point active\n");
   }
@@ -107,6 +115,7 @@ struct GatewaySlot {
       tun = std::move(received);
       promote();
     } catch (const std::exception&) {
+      if (candidate && candidate->local_slot!=32) ++events.adapter_failures;
       tun.reset();
       candidate.reset();
     }
@@ -116,6 +125,7 @@ struct GatewaySlot {
     if (current) {
       try { current->control(Time::now(), true); } catch (const std::exception&) {}
       if (current->product) product_owners[current->local_slot-1].clear();
+      if (current->local_slot!=32) ++events.retired;
       current.reset();
     }
     tun.reset();
@@ -167,7 +177,10 @@ struct GatewaySlot {
         if (f[2].revents & POLLIN)
           current->transmit(tun->fd, buf, d.internet, finish,
                             (f[1].revents & POLLIN) ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
-      } catch (const std::exception&) { retire(); }
+      } catch (const std::exception&) {
+        if (current->local_slot!=32) ++events.io_failures;
+        retire();
+      }
     }
     if (product && !registry::product_fresh(std::time(nullptr))) {
       // Discard a waiting datagram to avoid polling a readable listener
@@ -260,6 +273,8 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   slot.enabled = device.pin && device.pin->current();
 }
 
+#include "session_counts.hpp"
+
 // Phase 6. With more than one worker, worker k owns the slots whose index is
 // k modulo the worker count and never touches any other slot: it closes
 // their listeners and leaves them out of its wait. A slot, its socket, its
@@ -331,6 +346,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
   }
   alignas(16) Scratch scratch{};
   auto check = Time::now();
+  auto report_at = check;
 #ifdef FW_PATH_COUNTERS
   const PathReport report{"shared-gateway"};
 #endif
@@ -377,6 +393,10 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
           devices[i].pin.reset();
           registry::loaded[i].clear();
         }
+      }
+      if (now>=report_at) {
+        session_reporter.sample(slots);
+        report_at=now+5s;
       }
       check = now + 200ms;
     }
@@ -462,6 +482,7 @@ void shared_gateway(std::vector<Device>& devices) {
   }
   registry::remember_checkpoint();
   if (registry::product_pool || workers > devices.size()) workers = 1;
+  session_reporter.start();
   auto parent = getpid();
   std::vector<std::unique_ptr<File>> channels;
   std::vector<std::unique_ptr<Child>> children;
@@ -493,6 +514,7 @@ void shared_gateway(std::vector<Device>& devices) {
   std::vector<pollfd> waits(workers);
   while (!stopping) {
     for (unsigned k = 0; k < workers; ++k) waits[k] = {channels[k]->fd, POLLIN, 0};
+    session_reporter.publish(unsigned(devices.size()));
     int n = poll(waits.data(), waits.size(), 250);
     if (!n || (n < 0 && errno == EINTR)) continue;
     require(n > 0, "gateway worker lost");

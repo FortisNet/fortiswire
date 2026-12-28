@@ -72,6 +72,14 @@ int main() {
     catch (const std::runtime_error&) { collision=true; }
     require(collision,"overlapping dedicated slots");
     const auto header=body.substr(0,body.find('\n')+1);
+    auto labelled=registry::parse_leases(header+"D3 f"+id+" p"+other+"\n");
+    require(labelled.accepts(id)&&labelled.accepts(other)&&labelled.tier(id)=='f'&&labelled.tier(other)=='p',"labels");
+    for (auto suffix:{"x"+id,"p"+id+" f"+id,"u"+id.substr(1)}) {
+      bool invalid=false;
+      try { (void)registry::parse_leases(header+"D3 "+suffix+"\n"); }
+      catch (const std::runtime_error&) { invalid=true; }
+      require(invalid,"invalid tier accepted");
+    }
     auto both=registry::parse_leases(header+"D2 "+id+" "+other+"\n");
     require(both.accepts(id) && both.accepts(other),"mixed pool");
     auto paid=registry::parse_leases(header+"D2 "+other+"\n");

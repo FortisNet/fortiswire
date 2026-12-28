@@ -19,6 +19,11 @@ struct Leases {
   // positive set, including at most one handover per reserved device.
   bool coordinated = false;
   std::vector<std::string> permitted;
+  std::string classes;
+  char tier(const std::string& id) const {
+    const auto pos=std::find(permitted.begin(),permitted.end(),id)-permitted.begin();
+    return size_t(pos)<classes.size()?classes[size_t(pos)]:'u';
+  }
   bool accepts(const std::string& id) const {
     const auto& ids = coordinated ? permitted : revoked;
     return products && (std::find(ids.begin(), ids.end(), id) != ids.end()) == coordinated;
@@ -39,13 +44,20 @@ Leases parse_leases(const std::string& body) {
           tag == "FortisWire-v1" && host == audience && result.revision &&
           result.issued > 0 && result.issued < 10000000000LL, "lease header");
   for (std::string number; input >> number;) {
-    if (number=="D1" || number=="D2") {
-      result.coordinated = number=="D2";
+    if (number=="D1" || number=="D2" || number=="D3") {
+      result.coordinated = number!="D1";
       if (result.coordinated) {
         for (unsigned i=dedicated_slots; i<app_end; ++i) require(result.ids[i].empty(), "app slot collision");
       }
       result.products=true;
       for (std::string id; input >> id;) {
+        // The signed class is observability metadata only. Strip it before
+        // the same collision, size and membership checks as D2.
+        if (number=="D3") {
+          require(id.size()==33 && (id[0]=='p'||id[0]=='f'||id[0]=='u'),"invalid service class");
+          result.classes.push_back(id.front());
+          id.erase(0,1);
+        }
         require(id.size()==32 && id.find_first_not_of("0123456789abcdef")==id.npos, "revocation id");
         if (result.coordinated) {
           require(result.permitted.size()<2*(app_channels-1-dedicated_slots) && !result.accepts(id), "invalid app set");

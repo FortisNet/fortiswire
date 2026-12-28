@@ -26,7 +26,7 @@ if len(sys.argv)==3:
             time.sleep(.05)
         else:
             raise RuntimeError("client did not connect")
-        time.sleep(.3)
+        time.sleep(.08 if os.environ.get("FW_OBSERVE_64")=="1" else .3)
     if not children:
         raise RuntimeError("missing lab credentials")
     Path("live").touch()
@@ -34,11 +34,14 @@ if len(sys.argv)==3:
         child.wait()
     sys.exit()
 index=int(sys.argv[3])
+# Spread the 64-channel pilot across the same 23 logical listeners as
+# the expanded gateway fixture. Physical adapter indices stay server-local.
+slot = 9 + index % 23 if os.environ.get("FW_OBSERVE_64") == "1" else 29
 adapter, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
 ctl, control = socket.socketpair()
 ctl.settimeout(6)
 child.setblocking(False)
-with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index), server, "41230",
+with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index), server, str(41201+slot),
                        str(child.fileno())], stdin=control, stdout=control,
                       pass_fds=(child.fileno(),)) as link:
     Path("link.pid").write_text(str(link.pid))
@@ -46,8 +49,8 @@ with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index
         child.close()
         control.close()
         ctl.sendall(Path("ticket").read_bytes().strip() + b"\n")
-        if ctl.recv(2, socket.MSG_WAITALL) != b"P\x1d":
-            raise RuntimeError("expected logical slot 29")
+        if ctl.recv(1) != b"P" or ctl.recv(1) != bytes([slot]):
+            raise RuntimeError(f"expected logical slot {slot}")
         ctl.sendall(b"G")
         # Adaptive mobile controls announce the negotiated suite before R.
         ready = ctl.recv(1)
@@ -58,7 +61,7 @@ with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index
         # The Docker bridge is internal. The packet is counted on the
         # gateway TUN and cannot leave the test network.
         packet = bytearray(struct.pack("!BBHHHBBH4s4sHHHH",69,0,28,1,0,64,17,0,
-            socket.inet_aton("192.0.2.30"), socket.inet_aton("1.1.1.1"),1234,53,8,0))
+            socket.inet_aton(f"192.0.2.{slot+1}"), socket.inet_aton("1.1.1.1"),1234,53,8,0))
         total = sum(struct.unpack("!10H",packet[:20]))
         while total >> 16:
             total = (total >> 16) + (total & 65535)
