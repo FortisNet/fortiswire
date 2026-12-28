@@ -80,14 +80,28 @@ int command(int argc, char** argv) {
   registry::enter_registry();
   const std::string_view op = argc ? argv[0] : "status";
   const bool set = argc == 3 && op == "slots" && std::string_view(argv[1]) == "set";
-  const bool change = set || op == "drain" || op == "resume";
-  require(set || (argc <= 1 && (change || op == "status" || op == "stats" || op == "slots" || op == "available")),
+  // Separate from manual "slots set". An observer may have sampled the
+  // gateway before an operator lowered its ceiling or began a drain.
+  const bool resize = argc == 4 && op == "resize";
+  const bool change = set || resize || op == "drain" || op == "resume";
+  require(set || resize || (argc <= 1 && (change || op == "status" || op == "stats" || op == "slots" || op == "available")),
           "usage: fortis vpn status | stats | slots | slots set N | drain | resume");
   Lock lock(change ? LOCK_EX : LOCK_SH);
   auto p = running();
   auto policy = read_policy(p);
   const auto before = policy;
-  if (set) {
+  if (resize) {
+    // Compare and publish under the same lock used by manual changes.
+    // No implicit resume, arbitrary jumps or replays, even after A→B→A.
+    require(!before.drain && std::to_string(before.revision) == argv[1] &&
+            std::to_string(before.limit) == argv[2], "stale capacity observation");
+    const std::string_view target = argv[3];
+    require(target == "32" || target == "48" || target == "64", "invalid capacity step");
+    policy.limit = target == "32" ? 32u : target == "48" ? 48u : 64u;
+    require(before.limit >= 32 && before.limit <= 64 && policy.limit <= p.provisioned &&
+            (policy.limit + 16 == before.limit || before.limit + 16 == policy.limit),
+            "unavailable capacity step");
+  } else if (set) {
     std::string_view arg(argv[2]);
     auto end = arg.data() + arg.size();
     auto result = std::from_chars(arg.data(), end, policy.limit);

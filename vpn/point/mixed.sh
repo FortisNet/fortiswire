@@ -5,8 +5,14 @@ test "${FW_SHARED_GATEWAY:-no}" = yes
 c=$(start)
 second=$(addr "$c")
 install_role "$c" client fortis-link
-"$FW_MIXED_GENERATOR" "$tmp" "$server"
-docker exec -i "$b" sh -ec '
+if test "${FW_FAILOVER_TEST:-0}" = 1; then
+  alternate_path=$(start)
+  backup=$(addr "$alternate_path")
+  install_role "$alternate_path" server fortiswired
+fi
+"$FW_MIXED_GENERATOR" "$tmp" "$server" "${backup:-}"
+configure_gateway() {
+docker exec -i "$1" sh -ec '
   state=/var/lib/fortis/fortiswire
   mkdir -p "$state"; chmod 711 "$state"
   cp ca.pem server.key server.pem "$state/"
@@ -17,7 +23,9 @@ docker exec -i "$b" sh -ec '
   echo "dual-v1 $admission" >admission.pub
   printf "token-exit %s" "$1" >gateway.conf
   for i in $(seq 1 32); do printf " %s,%s" "$2" "$3" >>gateway.conf; done
-' sh "$server" "$client" "$second" <"$tmp/public"
+' sh "$2" "$client" "$second" <"$tmp/public"
+}
+configure_gateway "$b" "$server"
 apply_checkpoint() {
   reply=$(docker exec -i "$b" ./fortiswired --leases <"$tmp/$1")
   test "$reply" = "ok leases $2" || { echo "Unexpected capacity $reply"; exit 1; }
@@ -25,7 +33,7 @@ apply_checkpoint() {
 if docker exec -i "$b" ./fortiswired --leases <"$tmp/both" 2>/dev/null; then
   echo "Offline supervisor acknowledged capacity"; exit 1
 fi
-docker exec -d "$b" sh -ec 'exec ./fortiswired --gateway 2>daemon.log'
+docker exec -d "$b" sh -ec 'echo $$ >gateway.pid; exec ./fortiswired --gateway 2>daemon.log'
 logs() {
   docker exec "$b" cat daemon.log
   for id in "$a" "$c"; do docker exec "$id" cat link.log || :; done
@@ -62,6 +70,10 @@ check_traffic() {
     done
   ' sh "$1" "$first" || { logs; exit 1; }
 }
+if test "${FW_FAILOVER_TEST:-0}" = 1; then
+  . ./point/failover.sh
+  exit 0
+fi
 sleep .6
 apply_checkpoint both "$budget"
 sleep .4

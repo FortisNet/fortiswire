@@ -38,6 +38,7 @@ docker run --rm --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID 
   done
   test "$(/standard --capacity available)" = 31
   if /standard --capacity slots set 64; then exit 1; fi
+  if /standard --capacity resize 0 32 48; then exit 1; fi
   /standard --capacity slots set 1 | grep "\"clientTarget\":0"
   /standard --capacity drain | grep "\"drain\":true"
   /standard --capacity slots set 32 | grep "\"available\":0"

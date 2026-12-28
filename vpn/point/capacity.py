@@ -53,8 +53,17 @@ def exercise(local, server, race=False):
         for i, process in workers.items():
             wait_state(process, b"P", 10, None)
             wait_state(process, bytes([i]), 2, None)
-        for process in workers.values():
+        staged = os.getenv("FW_CHANNEL_TEST") == "1"
+        for i, process in workers.items():
             process.stdin.write(b"G")
+            if staged:
+                wait_state(process, b"R", 6, None)
+                if i in (16, 24):
+                    # Use the actual TUN count to trigger the next step.
+                    deadline = time.monotonic() + 8
+                    while not Path(f"allow-{i}").exists():
+                        check(time.monotonic() < deadline, "waiting for regulator")
+                        time.sleep(.025)
         if race:
             # All clients have proved their identities. Race four dispatchers
             # for seven adapters and keep the winners open during the count.
@@ -68,8 +77,9 @@ def exercise(local, server, race=False):
                 check(process.wait(timeout=5) == 0, "winner shutdown")
             print("32 simultaneous grants across four workers admitted exactly seven clients")
             return
-        for process in workers.values():
-            wait_state(process, b"R", 6, None)
+        if not staged:
+            for process in workers.values():
+                wait_state(process, b"R", 6, None)
         for iteration in range(16):
             if iteration == 8 and os.getenv("FW_MANAGED_TEST") == "1":
                 # Host lowers the target and drains after half the exchanges.
