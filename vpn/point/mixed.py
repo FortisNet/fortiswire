@@ -49,7 +49,11 @@ with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index
         if ctl.recv(2, socket.MSG_WAITALL) != b"P\x1d":
             raise RuntimeError("expected logical slot 29")
         ctl.sendall(b"G")
-        if ctl.recv(1) != b"R":
+        # Adaptive mobile controls announce the negotiated suite before R.
+        ready = ctl.recv(1)
+        if ready in (b"A", b"C", b"K"):
+            ready = ctl.recv(1)
+        if ready != b"R":
             raise RuntimeError("ticket rejected")
         # The Docker bridge is internal. The packet is counted on the
         # gateway TUN and cannot leave the test network.

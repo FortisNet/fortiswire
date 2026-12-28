@@ -41,6 +41,9 @@ void run(bool server, const sockaddr_in& local, const sockaddr_in& remote, int p
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") == ticket.npos,
         "invalid ticket");
     supervisor.admission = ticket;
+    // The long outage qualification uses the same adaptive negotiation
+    // as mobile. A standard ticket retains the four-minute session bound.
+    supervisor.mobile = vpn::lab::adaptive::expiry(ticket) > 0;
   }
   transfer(server, sock, packets, pooled, 0, nullptr, internet, supervisor);
 }
