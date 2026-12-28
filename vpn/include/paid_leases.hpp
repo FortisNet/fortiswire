@@ -1,5 +1,14 @@
 // Included inside registry. Only the root forced command can replace the
 // verified snapshot. Workers never receive a signing key or query billing.
+// The London migration build must leave every enrolled certificate on its
+// original route. Compile the same boundary into the listener and --leases
+// so changing a file while the listener is running cannot overstate capacity.
+#ifdef FW_LONDON_PIN_MIGRATION
+constexpr unsigned dedicated_slots = 8;
+#else
+constexpr unsigned dedicated_slots = 3;
+#endif
+constexpr unsigned app_end = 31; // zero-based exclusive end, slot 32 monitors
 bool paid = false;
 std::string audience;
 struct Leases {
@@ -31,7 +40,7 @@ Leases parse_leases(const std::string& body) {
     if (number=="D1" || number=="D2") {
       result.coordinated = number=="D2";
       if (result.coordinated) {
-        for (unsigned i=3; i<31; ++i) require(result.ids[i].empty(), "app slot collision");
+        for (unsigned i=dedicated_slots; i<app_end; ++i) require(result.ids[i].empty(), "app slot collision");
       }
       result.products=true;
       for (std::string id; input >> id;) {
@@ -82,7 +91,7 @@ void refresh_leases() {
 
 bool product_pool = false;
 bool direct(unsigned i) {
-  return product_pool && i>=(leases.coordinated ? 3u : 28u) && i<31 && read_file(slot_file(i),true).empty();
+  return product_pool && i>=(leases.coordinated ? dedicated_slots : 28u) && i<app_end && read_file(slot_file(i),true).empty();
 }
 bool product_fresh(long long now) {
   return leases.products && leases.revision && leases.issued<=now+5 && now<leases.issued+65;
@@ -134,12 +143,12 @@ std::string verified_body(const std::string& packet, std::string pk, long long n
   return body;
 }
 
-// Reserve slots 1..3 even if no legacy customer is currently connected.
+// Reserve all dedicated slots even if no legacy customer is currently connected.
 // The CLI can lower the ceiling or drain the gateway without killing peers.
 unsigned app_budget(const std::string& raw) {
   const vpn::point::capacity::Profile profile{32,true};
   const auto target = vpn::point::capacity::parse(profile,raw).target(profile);
-  return target > 3 ? target-3 : 0;
+  return target > dedicated_slots ? target-dedicated_slots : 0;
 }
 template<class CheckPool>
 int accept_leases(CheckPool check_pool) {
@@ -167,7 +176,7 @@ int accept_leases(CheckPool check_pool) {
   if (next.coordinated) {
     require(product_pool, "app pool not provisioned");
     check_pool();
-    for (unsigned i=3;i<31;++i)
+    for (unsigned i=dedicated_slots;i<app_end;++i)
       require(read_file(slot_file(i),true).empty(), "dedicated pin in app pool");
     reply += " " + std::to_string(app_budget(read_file("capacity.v1",true)));
   }
