@@ -45,11 +45,12 @@ struct Rights {
 
 #include "gateway_association.hpp"
 
-bool authorized(const Association& peer, unsigned i) {
+bool authorized(const Association& peer, unsigned i, bool established = false) {
   if (peer.product) {
     const auto now=std::time(nullptr);
-    return registry::product_fresh(now) && peer.admission.valid(now) &&
-           registry::leases.accepts(peer.admission.product_id);
+    if (!peer.admission.valid(now)) return false;
+    if (established) return registry::product_continues(now, peer.admission.product_id);
+    return registry::product_fresh(now) && registry::leases.accepts(peer.admission.product_id);
   }
   if (!registry::independent(i)) return true;
   const auto now = std::time(nullptr);
@@ -168,7 +169,15 @@ struct GatewaySlot {
                             (f[1].revents & POLLIN) ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
       } catch (const std::exception&) { retire(); }
     }
-    if (!pending && !candidate && (f[0].revents & POLLIN)) {
+    if (product && !registry::product_fresh(std::time(nullptr))) {
+      // Discard a waiting datagram to avoid polling a readable listener
+      // continuously while the current connection is in grace.
+      if (d.udp && (f[0].revents & POLLIN)) {
+        unsigned char discard{};
+        recv(d.udp->fd(), &discard, 1, 0);
+      }
+      if (!pending) candidate.reset();
+    } else if (!pending && !candidate && (f[0].revents & POLLIN)) {
       Endpoint::Handle hello(nullptr, SSL_free);
       if (cookie) {
         earliest = Time::now() + 25ms;
@@ -222,8 +231,11 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   }
   if (product) {
     if (!device.pin) device.pin.emplace("product-ca.pem");
-    if (slot.current && !authorized(*slot.current,i)) slot.retire();
-    slot.enabled = registry::product_fresh(std::time(nullptr)) && device.pin->current();
+    if (slot.current && !authorized(*slot.current,i,true)) slot.retire();
+    // Keep packet I/O alive for the incumbent alone. New handshakes,
+    // renewals and late adapter replies still pass the strict admission gate.
+    const bool fresh = registry::product_fresh(std::time(nullptr));
+    slot.enabled = (fresh || slot.current) && device.pin->current();
     return;
   }
   auto id = registry::active(i);

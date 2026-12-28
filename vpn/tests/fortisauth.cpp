@@ -75,6 +75,16 @@ int main() {
     require(both.accepts(id) && both.accepts(other),"mixed pool");
     auto paid=registry::parse_leases(header+"D2 "+other+"\n");
     require(!paid.accepts(id) && paid.accepts(other),"isolated withdrawal");
+    registry::leases = both;
+    require(!registry::product_fresh(now+65) && registry::product_continues(now+65,id) &&
+            registry::product_continues(now+599,id) && !registry::product_continues(now+600,id) &&
+            !registry::product_continues(now-6,id), "incumbent only, hard ten-minute deadline");
+    registry::startup_revision = both.revision;
+    require(!registry::product_continues(now+90,id),"disk state cannot extend a session");
+    registry::startup_revision = 0;
+    registry::leases = paid;
+    require(!registry::product_continues(now+90,id) && registry::product_continues(now+90,other),
+            "replacement list withdraws immediately");
     require(!registry::parse_leases(header+"D2 \n").accepts(id),"empty pool");
     constexpr auto dedicated = registry::dedicated_slots;
     require(registry::app_budget("")==31-dedicated &&
