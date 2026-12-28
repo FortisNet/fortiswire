@@ -81,7 +81,7 @@ inline bool select_peer(Socket& udp, const PeerSources& allowed) {
 // starting any supervisor, so a bad configuration cannot partially start.
 struct Device {
   std::optional<Socket> udp{std::in_place};
-  sockaddr_in local;
+  sockaddr_in local{};
   PeerSources allowed;
   std::optional<PeerCertificate> pin;
   bool internet = false;

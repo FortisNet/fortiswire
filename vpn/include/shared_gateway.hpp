@@ -6,8 +6,8 @@ using namespace vpn;
 using Scratch = std::array<unsigned char, 16384>;
 
 struct Rights {
-  unsigned char slot{};
-  iovec data{&slot, 1};
+  uint16_t slot{};
+  iovec data{&slot, sizeof(slot)};
   alignas(cmsghdr) unsigned char ancillary[CMSG_SPACE(sizeof(int))]{};
   msghdr msg{};
   Rights() {
@@ -22,14 +22,14 @@ struct Rights {
     h->cmsg_type = SCM_RIGHTS;
     h->cmsg_len = CMSG_LEN(sizeof(fd));
     std::memcpy(CMSG_DATA(h), &fd, sizeof(fd));
-    require(sendmsg(channel, &msg, MSG_NOSIGNAL) == 1, "adapter reply");
+    require(sendmsg(channel, &msg, MSG_NOSIGNAL) == sizeof(slot), "adapter reply");
   }
   void request(int channel, unsigned index) {
     slot = index + 1;
-    require(send(channel, &slot, 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1, "adapter request");
+    require(send(channel, &slot, sizeof(slot), MSG_NOSIGNAL | MSG_DONTWAIT) == sizeof(slot), "adapter request");
   }
   int receive(int channel) {
-    require(recvmsg(channel, &msg, MSG_CMSG_CLOEXEC | MSG_DONTWAIT) == 1 &&
+    require(recvmsg(channel, &msg, MSG_CMSG_CLOEXEC | MSG_DONTWAIT) == sizeof(slot) &&
             !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)), "adapter reply");
     auto* h = CMSG_FIRSTHDR(&msg);
     if (!h) return -1;
@@ -60,7 +60,7 @@ bool authorized(const Association& peer, unsigned i, bool established = false) {
 
 // The shared dispatcher owns these claims on one thread. A renewal can
 // replace only the same device and a device cannot occupy two local slots.
-std::array<std::string,max_devices> product_owners;
+std::array<std::string,capacity::ceiling> product_owners;
 struct GatewaySlot {
   bool product = false;
   std::optional<RoamingCookie> cookie;
@@ -132,7 +132,7 @@ struct GatewaySlot {
 
   void allocate(std::span<GatewaySlot> slots, int channel) {
     allocating = false;
-    std::array<LocalRoute, max_devices> routes{};
+    std::array<LocalRoute, capacity::ceiling> routes{};
     for (size_t i = 0; i < slots.size(); ++i) {
       auto& s = slots[i];
       const bool occupied = &s != this && s.candidate;
@@ -210,7 +210,7 @@ struct GatewaySlot {
         if (!current) tun.reset();
       }
     }
-    if (!pending && !candidate && !d.udp) {
+    if (!pending && !candidate && !d.udp && d.local.sin_port != 0) {
       d.udp.emplace();
       reusable(*d.udp);
       listen_on(*d.udp, d.local);
@@ -236,6 +236,12 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
     // renewals and late adapter replies still pass the strict admission gate.
     const bool fresh = registry::product_fresh(std::time(nullptr));
     slot.enabled = (fresh || slot.current) && device.pin->current();
+    return;
+  }
+  // Overflow adapters have no independent certificate or UDP listener.
+  // With no complete D2 list they must remain closed, even during restart.
+  if (registry::product_pool && i >= 32) {
+    slot.enabled = false;
     return;
   }
   auto id = registry::active(i);
@@ -267,7 +273,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
   // Any descriptor this worker owns will do for the nonblocking check.
   int probe = channel;
   for (size_t i = 0; i < devices.size() && probe == channel; ++i)
-    if (owned(i)) probe = devices[i].udp->fd();
+    if (owned(i) && devices[i].udp) probe = devices[i].udp->fd();
   if (!registry::managed) restrict_worker(probe);
   int factory = -1;
 #if defined(FW_KERNEL_GATEWAY) && defined(FW_AEGIS_MANAGED)
@@ -313,6 +319,16 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
   }
   std::vector<pollfd> fds(4 * slots.size() + 1);
   fds.back() = {channel, POLLIN, 0};
+  // Linux checks the array length against RLIMIT_NOFILE, even for fd=-1.
+  // 256 slots × four event positions + one control socket exceeds a 1024
+  // limit. Keep stable event positions for run(), but poll only live FDs.
+  // Reserve once so the packet loop never allocates these buffers again.
+  std::vector<pollfd> active;
+  std::vector<size_t> positions;
+  if (slots.size() > 32) {
+    active.reserve(fds.size());
+    positions.reserve(fds.size());
+  }
   alignas(16) Scratch scratch{};
   auto check = Time::now();
 #ifdef FW_PATH_COUNTERS
@@ -384,7 +400,23 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
       if (!s.enabled && (s.current || s.candidate)) until = now;
     }
     auto ms = std::chrono::ceil<std::chrono::milliseconds>(until - now).count();
-    int n = poll(fds.data(), fds.size(), std::max(0, int(ms)));
+    const int timeout = std::max(0, int(ms));
+    int n;
+    if (slots.size() <= 32) {
+      n = poll(fds.data(), fds.size(), timeout);
+    } else {
+      active.clear();
+      positions.clear();
+      for (size_t i = 0; i < fds.size(); ++i) {
+        if (fds[i].fd < 0) continue;
+        active.push_back(fds[i]);
+        positions.push_back(i);
+      }
+      n = poll(active.data(), active.size(), timeout);
+      if (n >= 0)
+        for (size_t i = 0; i < active.size(); ++i)
+          fds[positions[i]].revents = active[i].revents;
+    }
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "gateway poll");
     const bool immediate = n > 0 && Time::now() - now < 50us;
@@ -413,7 +445,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
 }
 
 void shared_gateway(std::vector<Device>& devices) {
-  for (auto& d : devices) reusable(*d.udp);
+  for (auto& d : devices) if (d.udp) reusable(*d.udp);
   // Several dispatcher processes, each owning its own share of the slots.
   // A managed gateway uses one per online CPU, at most four. The lab modes
   // use one. FW_GATEWAY_WORKERS=N sets it, and 1 restores a single
@@ -467,9 +499,9 @@ void shared_gateway(std::vector<Device>& devices) {
     for (unsigned k = 0; k < workers; ++k) {
       if (!waits[k].revents) continue;
       const int channel = channels[k]->fd;
-      unsigned char slot{};
+      uint16_t slot{};
       // A worker may only ask for an adapter of a slot it owns.
-      require(recv(channel, &slot, 1, 0) == 1 && slot && slot <= devices.size() &&
+      require(recv(channel, &slot, sizeof(slot), MSG_TRUNC) == sizeof(slot) && slot && slot <= devices.size() &&
               (slot - 1) % workers == k, "gateway worker lost");
       try {
         std::optional<gateway_capacity::Lock> lock;
@@ -483,7 +515,7 @@ void shared_gateway(std::vector<Device>& devices) {
         reply.slot = slot;
         reply.reply(channel, tun.fd());
       } catch (const std::exception&) {
-        require(send(channel, &slot, 1, MSG_NOSIGNAL) == 1, "gateway denied");
+        require(send(channel, &slot, sizeof(slot), MSG_NOSIGNAL) == sizeof(slot), "gateway denied");
       }
     }
   }

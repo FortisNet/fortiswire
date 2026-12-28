@@ -61,7 +61,9 @@ class Adapter {
     };
     set(SIOCSIFADDR, 0xc0000202);
     set(SIOCSIFNETMASK, 0xffffffff);
-    set(SIOCSIFDSTADDR, 0xc0000200 + client_host(slot));
+    const auto ip4 = local_route(slot).source;
+    set(SIOCSIFDSTADDR, (uint32_t(ip4[0])<<24) | (uint32_t(ip4[1])<<16) |
+                        (uint32_t(ip4[2])<<8) | ip4[3]);
     req_.ifr_mtu = vpn::inner_mtu;
     require(ioctl(control.fd(), SIOCSIFMTU, &req_) == 0, "MTU");
     req_.ifr_flags = IFF_UP | IFF_POINTOPOINT | IFF_NOARP;
@@ -251,8 +253,8 @@ int main(int argc, char** argv) {
         // A signed file on disk is insufficient while the supervisor is
         // down. Check its live capacity lock under the checkpoint lock.
         const auto live = gateway_capacity::running();
-        require(config.size()==34 && live.provisioned==32 && live.reserved,
-                "expected a running 32-slot app gateway");
+        require(config.size()==34 && live.provisioned==registry::app_channels && live.reserved,
+                "expected matching running app gateway");
       });
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--capacity") {
@@ -318,6 +320,17 @@ int main(int argc, char** argv) {
     service(devices.front(), 10);
     return 0;
 #endif
+    // Extra product routes have no public UDP port. A verified IPv4
+    // association moves from its existing listener to a free local TUN.
+    if (registry::app_channels > 32) {
+      require(count == 32 && registry::product_pool && internet && !dual_stack(),
+              "expanded app routes require IPv4 product mode");
+      devices.resize(registry::app_channels);
+      for (size_t i=count; i<devices.size(); ++i) {
+        devices[i].udp.reset();
+        devices[i].internet=true;
+      }
+    }
     const char* shared = std::getenv("FW_SHARED_GATEWAY");
     if (registry::managed || (pooled && shared && !std::strcmp(shared, "yes"))) shared_gateway(devices);
     else if (pooled) pool(devices);

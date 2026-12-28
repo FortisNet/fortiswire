@@ -9,6 +9,7 @@ void local_routes() {
   require(choose_route(slots,"C")==3,"no eviction");
   slots[0].busy=true;
   require(choose_route(slots,"A")==3,"renewal race");
+  for (unsigned slot : {31u,32u,33u,128u,129u,255u,256u})
   for (bool outbound : {false,true}) for (auto protocol : {6,17}) {
     std::array<Byte,40> packet{};
     packet[0]=0x45; packet[8]=64; packet[9]=protocol;
@@ -22,8 +23,8 @@ void local_routes() {
     write16(packet,10,checksum(Bytes(packet).first(20)));
     if (protocol==6) finish_tcp_checksum(packet);
     auto original=packet;
-    map_host(packet,outbound,31);
-    require(packet[outbound?15:19]==32 && checksum(Bytes(packet).first(20))==0,"IP translation");
+    map_host(packet,outbound,slot);
+    require(packet[outbound?15:19]==local_route(slot).source[3] && checksum(Bytes(packet).first(20))==0,"IP translation");
     if (protocol==6) {
       auto expected=packet;
       finish_tcp_checksum(expected);
