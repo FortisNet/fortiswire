@@ -191,3 +191,13 @@ loopback only and checks monitor accounting without a live monitor.
 Only disposable private gateways can start above 32. Never distribute the
 large build. These tests provide functional evidence for Linux TUNs.
 They do not qualify larger public exits, mobile clients or paid capacity.
+
+### Stage 3.3 conditional capacity changes
+
+The automatic controller uses `fortiswired --capacity resize REVISION OLD NEW` on a disposable private gateway. Under the existing admission lock, the command compares the revision and old limit, rejects drains and accepts only adjacent changes among 32, 48 and 64 within the provisioned count. For example, `--capacity resize 7 32 48` succeeds only if revision 7 still describes a running, undrained 32 limit with at least 48 provisioned slots. A repeated command fails. A normal 32-slot build cannot expand beyond 32. No additional network endpoint is involved.
+
+The manual CLI remains independent. To test real conditional growth at 16 and 24 live TUNs, run `sh tools/qualify-channels.sh` in the matching account-page checkout. That harness owns the isolated test inputs. The [Stage 3.3 guide](../../../account-page/docs/stage-3.3.md) describes timers, operator precedence, paired reversals, lab-only flags and the production release boundary.
+
+### Stage 3.4 coordinated gateway recovery
+
+A restarted product supervisor remembers its disk revision. A newer signed checkpoint must arrive before product admission resumes. Do not remove the checkpoint to speed up recovery. In the sibling account-page checkout run `FW_FAILOVER_TEST=1 FW_PUBLISHER_EXPIRY=1 sh tools/qualify-mixed.sh`. This starts two isolated Linux gateways, stops and restarts the primary, checks withdrawal on the standby, waits out publication expiry and verifies fresh recovery. The harness moves clients explicitly. See the [qualification guide](../../../account-page/docs/stage-3.4.md) for the scope and remaining phone tests.

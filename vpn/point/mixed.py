@@ -41,6 +41,7 @@ child.setblocking(False)
 with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index), server, "41230",
                        str(child.fileno())], stdin=control, stdout=control,
                       pass_fds=(child.fileno(),)) as link:
+    Path("link.pid").write_text(str(link.pid))
     try:
         child.close()
         control.close()
@@ -59,7 +60,7 @@ with subprocess.Popen(["../fortis-link", "ticket-client", local, str(41301+index
             total = (total >> 16) + (total & 65535)
         struct.pack_into("!H",packet,10,65535-total)
         Path("live").touch()
-        for _ in range(1200):
+        for _ in range(2400):
             if link.poll() is not None:
                 break
             adapter.send(packet)

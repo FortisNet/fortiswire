@@ -60,8 +60,26 @@ if test "${FW_MANAGED_TEST:-0}" = 1; then
   done
   vpn status | grep '"limit":32'
   if vpn slots set "$((size+1))"; then exit 1; fi
-  vpn slots set "$size" | grep -F '"available":'"$size,"
-  test "$(vpn available)" = "$size"
+  if test -n "${FW_CHANNEL_DRIVER:-}"; then
+    test "$size" = 64
+    test -n "${FW_CHANNEL_STANDBY:-}"
+    export FW_CHANNEL_TEST=1
+  elif test "$size" = 64; then
+    # Exercise the controller's conditional update on a disposable profile.
+    conditional() { docker exec "$b" ./fortiswired --capacity resize "$@"; }
+    if conditional 0 32 64; then exit 1; fi
+    conditional 0 32 48 | grep '"revision":1'
+    if conditional 0 48 64 || conditional 1 32 48; then exit 1; fi
+    vpn drain | grep '"revision":2'
+    if conditional 2 48 64; then exit 1; fi
+    vpn resume | grep '"revision":3'
+    if conditional 1 48 64; then exit 1; fi
+    conditional 3 48 64 | grep '"revision":4'
+  fi
+  if test -z "${FW_CHANNEL_DRIVER:-}"; then
+    vpn slots set "$size" | grep -F '"available":'"$size,"
+    test "$(vpn available)" = "$size"
+  fi
 else
   docker exec -d "$b" sh -ec '
     echo $$ >daemon.pid
@@ -81,7 +99,7 @@ docker exec "$b" sh -ec '
   cat dns.log
   exit 1'
 exercise_capacity() {
-  docker exec -e FW_TEST_SLOTS="$size" -e FW_MANAGED_TEST="${FW_MANAGED_TEST:-0}" "$a" \
+  docker exec -e FW_CHANNEL_TEST="${FW_CHANNEL_TEST:-0}" -e FW_TEST_SLOTS="$size" -e FW_MANAGED_TEST="${FW_MANAGED_TEST:-0}" "$a" \
     python3 -B /point/capacity.py "$client" "$server" || {
     docker exec "$b" cat daemon.log dns.log
     exit 1
@@ -90,12 +108,22 @@ exercise_capacity() {
 if test "${FW_MANAGED_TEST:-0}" = 1; then
   exercise_capacity &
   traffic=$!
+  if test -n "${FW_CHANNEL_DRIVER:-}"; then
+    node "$FW_CHANNEL_DRIVER" "$b" "$FW_CHANNEL_STANDBY" "$a"
+  fi
   docker exec "$a" sh -ec '
     for i in $(seq 1 200); do
       if test -f halfway; then exit 0; fi
       sleep .1
     done
     exit 1'
+  if test -n "${FW_CHANNEL_DRIVER:-}"; then
+    docker exec "$b" ./fortiswired --capacity resize 2 64 48 | grep '"draining":16,'
+    docker exec "$b" ./fortiswired --capacity resize 3 48 32 | grep '"draining":32,'
+  elif test "$size" = 64; then
+    conditional 4 64 48 | grep '"draining":16,'
+    conditional 5 48 32 | grep '"draining":32,'
+  fi
   vpn slots set "$((size/2))" | grep -F '"draining":'"$((size/2)),"
   vpn drain | grep -F '"draining":'"$size,"
   test "$(vpn available)" = 0

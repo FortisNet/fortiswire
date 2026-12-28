@@ -93,8 +93,18 @@ bool product_pool = false;
 bool direct(unsigned i) {
   return product_pool && i>=(leases.coordinated ? dedicated_slots : 28u) && i<app_end && read_file(slot_file(i),true).empty();
 }
+// A restarted worker may still have an unexpired coordinated snapshot on
+// disk. Require a newer full grant before accepting any product on it.
+unsigned long long startup_revision{};
+void remember_checkpoint() {
+  if (!product_pool) return;
+  const auto raw = read_file(lease_file, true);
+  if (raw.empty()) return;
+  const auto checkpoint = parse_leases(raw);
+  if (checkpoint.coordinated) startup_revision = checkpoint.revision;
+}
 bool product_fresh(long long now) {
-  return leases.products && leases.revision && leases.issued<=now+5 && now<leases.issued+65;
+  return leases.products && leases.revision > startup_revision && leases.issued<=now+5 && now<leases.issued+65;
 }
 bool independent(unsigned i) { return !access_key.empty() && i < 31; }
 

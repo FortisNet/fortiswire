@@ -416,6 +416,7 @@ void shared_gateway(std::vector<Device>& devices) {
     const int n = std::atoi(wanted);
     if (n >= 1 && n <= 8) workers = unsigned(n);
   }
+  registry::remember_checkpoint();
   if (registry::product_pool || workers > devices.size()) workers = 1;
   auto parent = getpid();
   std::vector<std::unique_ptr<File>> channels;
