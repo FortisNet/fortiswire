@@ -26,13 +26,27 @@ Deploy readers before enabling D3. A gateway that only understands D2 cannot par
 
 [session_counts.hpp](../vpn/include/session_counts.hpp) sends a bounded message over a private nonblocking datagram socket inherited across fork. The parent discards incomplete, impossible, future and stale messages. A full socket drops the measurement. The root parent replaces `session-counts.v1` in the gateway state directory using mode 0600. This transient file is independent of the signed registry and its lock. A monitor that cannot write this file does not change eligibility. The file has no secret keys or association identifiers.
 
-The fields in order are UTC sample second, paid, free, dedicated, unknown, pending, worker PID, worker CPU percent, opened, replaced, retired, adapter activation failures and session I/O failures. The PID is only a local counter baseline. It is never a public chart field. CPU is calculated from process CPU time divided by elapsed steady time. The first value is unavailable. The last five fields are cumulative within a worker.
+The first 13 fields in order are UTC sample second, paid, free, dedicated, unknown, pending, worker PID, worker CPU percent, opened, replaced, retired, adapter activation failures and session I/O failures. The PID is only a local counter baseline. It is never a public chart field. CPU is calculated from process CPU time divided by elapsed steady time. The first value is unavailable. The last five of these fields are cumulative within a worker.
 
 - A candidate becomes current for an empty adapter. Opened rises.
 - An existing association is replaced. Replaced rises and the current count stays level. This can include renewal. A replacement alone cannot establish a purchase.
 - A current association ends. Retired rises. The reason can be normal termination, revocation or failure. A session I/O failure can also increment retired. Never add these counters to estimate a user count.
 - An adapter completion fails before promotion. Adapter activation failures rise. This metric does not cover every handshake rejection or every operating system error.
 - The process restarts. The OS takes a new baseline. Shutdown cannot reliably transmit final retirements. A missed sample does not imply an empty gateway.
+
+## Stage 3.11 worker diagnostics
+
+The root-only report appends 15 numbers in this order. Upgrade the Node OS reader before relying on these values. A reader seeing only the original prefix must leave the extension unknown.
+
+| Zero-based positions | Values | How to use them |
+|---|---|---|
+| 13–16 | Peak resident KiB, handshake failures, mean handshake ms, publisher age seconds | A rising age warrants checking the publisher and its delivery path. Memory is a high-water mark. |
+| 17–21 | Inbound rejects, outbound rejects, oversized packets, revoked associations, peer closes | Compare changes within one worker lifetime. They cover instrumented paths only. |
+| 22–27 | Completed handshakes up to 50, 100, 250, 500, 1000 ms and slower | Six disjoint cumulative counters. Subtract consecutive reports before merging across workers. |
+
+Handshake timing starts when the gateway builds a candidate and ends when that candidate becomes current. Phone permission, credential issuance and discovery happen outside this clock. Suppose the six interval counts are 9, 0, 0, 1, 0, 0. The median was at most 50 ms and the 95th percentile was at most 500 ms. A failed handshake adds no successful timing. When the worker changes, start a new baseline. The final events before a crash can be lost.
+
+Use the private Node VPN charts to compare adapter errors, classification, publisher age and kernel counters. A rise in rejects with unchanged client count does not establish an attack. A peer close and retirement can describe the same event. No metric changes the admission limit or the publisher grace period. Leave class reporting disabled until every reader supports D3.
 
 ## Reproduce the isolated test
 

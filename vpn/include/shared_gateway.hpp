@@ -64,7 +64,8 @@ std::array<std::string,capacity::ceiling> product_owners;
 // Written on the single dispatcher thread and sampled alongside the
 // current associations. Replacing a live association is not a new user.
 struct SessionEvents {
-  unsigned long long opened{}, replaced{}, retired{}, adapter_failures{}, io_failures{};
+  unsigned long long opened{}, replaced{}, retired{}, adapter_failures{}, io_failures{}, handshake_failures{}, elapsed_ms{}, handshakes{}, revoked{}, closed{};
+  std::array<unsigned long long,6> durations{};
 };
 SessionEvents events;
 
@@ -95,7 +96,14 @@ struct GatewaySlot {
     }
     candidate->control(now);
     if (product) product_owners[index]=candidate->spki;
-    if (index!=31) ++(current ? events.replaced : events.opened);
+    if (index!=31) {
+      ++(current ? events.replaced : events.opened);
+      ++events.handshakes;
+      const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-candidate->observed_start).count();
+      events.elapsed_ms+=ms;
+      constexpr std::array<int,5> bounds{50,100,250,500,1000};
+      ++events.durations[std::lower_bound(bounds.begin(),bounds.end(),ms)-bounds.begin()];
+    }
     current = std::move(candidate);
     std::fprintf(stderr, "Private point active\n");
   }
@@ -177,8 +185,11 @@ struct GatewaySlot {
         if (f[2].revents & POLLIN)
           current->transmit(tun->fd, buf, d.internet, finish,
                             (f[1].revents & POLLIN) ? int(std::clamp<size_t>(taken, 1, 4)) : 4);
-      } catch (const std::exception&) {
-        if (current->local_slot!=32) ++events.io_failures;
+      } catch (const std::exception& error) {
+        if (current->local_slot!=32) {
+          if (std::string_view(error.what())=="peer closed") ++events.closed;
+          else ++events.io_failures;
+        }
         retire();
       }
     }
@@ -206,6 +217,7 @@ struct GatewaySlot {
     if (pending) {
       if (candidate && Time::now() >= deadline) {
         candidate.reset();
+        if (i!=31) ++events.adapter_failures;
         std::fprintf(stderr, "Adapter request expired\n");
       }
       return;
@@ -218,6 +230,7 @@ struct GatewaySlot {
           else install(channel, i);
         }
       } catch (const std::exception& error) {
+        if (i!=31) ++events.handshake_failures;
         std::fprintf(stderr, "Admission ended (%s)\n", error.what());
         candidate.reset();
         if (!current) tun.reset();
@@ -244,7 +257,7 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   }
   if (product) {
     if (!device.pin) device.pin.emplace("product-ca.pem");
-    if (slot.current && !authorized(*slot.current,i,true)) slot.retire();
+    if (slot.current && !authorized(*slot.current,i,true)) { ++events.revoked; slot.retire(); }
     // Keep packet I/O alive for the incumbent alone. New handshakes,
     // renewals and late adapter replies still pass the strict admission gate.
     const bool fresh = registry::product_fresh(std::time(nullptr));

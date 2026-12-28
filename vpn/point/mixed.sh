@@ -93,9 +93,13 @@ check_tiers() {
   docker exec "$b" sh -ec '
     for i in $(seq 1 80); do
       if test -f /var/lib/fortis/fortiswire/session-counts.v1; then
-        read -r stamp paid free dedicated unknown pending worker cpu opened replaced retired adapters io </var/lib/fortis/fortiswire/session-counts.v1
+        read -r stamp paid free dedicated unknown pending worker cpu opened replaced retired adapters io peak failures timing lag rx tx oversize revoked closed a b c d e f </var/lib/fortis/fortiswire/session-counts.v1
         if test "$paid,$free,$dedicated,$unknown,$pending" = "$1,$2,0,0,0"; then
           echo "Worker CPU=$cpu opened=$opened retired=$retired"
+          test "$lag" -ge 0
+          test "$((a+b+c+d+e+f))" = "$((opened+replaced))"
+          test "$peak" -ge 0
+          test "$failures" -ge 0
           test "$opened" -ge $(($1+$2))
           test "$((opened-retired))" = $(($1+$2))
           test "$cpu" -ge 0 && test "$cpu" -le 100

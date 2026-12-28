@@ -28,7 +28,14 @@ static experimental::GatewayBatch& batch_buffer() {
   return buffer;
 }
 #endif
+// Aggregate policy outcomes on the single dispatcher. No per-peer labels
+// or payloads are retained. This also works without lab path counters.
+struct PolicyOutcomes {
+  unsigned long long inbound{},outbound{},oversize{};
+};
+PolicyOutcomes outcomes;
 struct Association {
+  const Time::time_point observed_start=Time::now();
   ReceiveDrain receive{receive_burst};
   Socket socket;
   Endpoint ep;
@@ -42,6 +49,19 @@ struct Association {
   Time::time_point timeout = Time::now() + 6s, wake{};
   unsigned steps = 0;
   const bool dual;
+
+  void count_inbound() const {
+    if (local_slot!=32) ++outcomes.inbound;
+    FW_COUNT(in_denied, 1);
+  }
+  void count_outbound() const {
+    if (local_slot!=32) ++outcomes.outbound;
+    FW_COUNT(out_denied, 1);
+  }
+  void count_oversize() const {
+    if (local_slot!=32) ++outcomes.oversize;
+    FW_COUNT(out_oversize, 1);
+  }
 
   Association(Socket&& sock, const Credentials& keys, unsigned slot,
               Endpoint::Handle listener = {nullptr, SSL_free})
@@ -120,7 +140,7 @@ struct Association {
         if (admission.restricted) return false;
         auto packet = decode_v6(data, assignment.slot(), true);
         if (!packet.empty()) deliver_packet(tun, packet);
-        else FW_COUNT(in_denied, 1);
+        else count_inbound();
         return false;
       }
       if (aggregate > 1 && internet && !product && !admission.restricted && local_slot == assignment.slot() &&
@@ -128,24 +148,24 @@ struct Association {
         // Several packets in one record. All are checked before any is delivered.
         std::array<Bytes, aggregate_limit> members;
         const auto count = exit_members(data, lease_route(assignment.slot()), true, members);
-        if (!count) { FW_COUNT(in_denied, 1); return false; }
+        if (!count) { count_inbound(); return false; }
         for (size_t i = 0; i < count; ++i) deliver_packet(tun, members[i]);
         return false;
       }
       if (single_pass && internet && !product && !admission.restricted && local_slot == assignment.slot()) {
         const auto member = single_member(data);
         const auto view = member.empty() ? Checked() : exit_checked(lease_route(assignment.slot()), member, true);
-        if (!view) { FW_COUNT(in_denied, 1); return false; }
+        if (!view) { count_inbound(); return false; }
         deliver_packet(tun, view.packet());
         return false;
       }
       auto inbound = lease_route(assignment.slot());
       if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
-                       !exit_route(inbound, data.subspan(6), true))) { FW_COUNT(in_denied, 1); return false; }
+                       !exit_route(inbound, data.subspan(6), true))) { count_inbound(); return false; }
       auto decoded = decode(data, inbound);
-      if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) { FW_COUNT(in_denied, 1); return false; }
+      if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) { count_inbound(); return false; }
       auto members = std::span(decoded.members).first(decoded.count);
-      for (auto p : members) if (p.size() > inner_mtu) { FW_COUNT(in_denied, 1); return false; }
+      for (auto p : members) if (p.size() > inner_mtu) { count_inbound(); return false; }
       for (auto p : members) {
         if (internet && product && trial::Signer::addressed(p)) {
           if (now >= next_receipt && admission.valid(std::time(nullptr))) {
@@ -281,13 +301,13 @@ struct Association {
         FW_COUNT(adapter_reads, 1);
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) { FW_COUNT(adapter_empty, 1); break; }
         require(n > 0, "adapter closed");
-        if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+        if (size_t(n) > inner_mtu) { count_oversize(); continue; }
         FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
         const bool alone = !sharing || (dual && room[0] >> 4 == 6);
         if (aside) {
           if (!alone && members < aggregate_limit && used + 2 + size_t(n) <= max_plain) {
             Route route{leased.destination, leased.source};
-            if (!exit_route(route, Bytes(room).first(size_t(n)), false)) { FW_COUNT(out_denied, 1); continue; }
+            if (!exit_route(route, Bytes(room).first(size_t(n)), false)) { count_outbound(); continue; }
             if (finish) finish_tcp_checksum(room.first(size_t(n)));
             write16(slot, used, uint16_t(n));
             std::memcpy(slot.data() + used + 2, room.data(), size_t(n));
@@ -305,13 +325,13 @@ struct Association {
         }
         if (alone) {
           const auto record = outbound(slot, size_t(n), internet, finish);
-          if (record.empty()) { FW_COUNT(out_denied, 1); continue; }
+          if (record.empty()) { count_outbound(); continue; }
           batch.record[filled++].length = uint16_t(record.size());
           continue;
         }
         const auto packet = slot.subspan(single_header, size_t(n));
         Route route{leased.destination, leased.source};
-        if (!exit_route(route, packet, false)) { FW_COUNT(out_denied, 1); continue; }
+        if (!exit_route(route, packet, false)) { count_outbound(); continue; }
         if (finish) finish_tcp_checksum(packet);
         write16(slot, 4, uint16_t(n));
         used = single_header + size_t(n);
@@ -329,7 +349,7 @@ struct Association {
     // A refused datagram loses only its own packet. Only a failed write ends
     // the association. Neither outcome may be retried with the same bytes.
     auto send = [&](Bytes record) {
-      if (record.empty()) { FW_COUNT(out_denied, 1); return; }
+      if (record.empty()) { count_outbound(); return; }
       const auto outcome = ep.send(record);
       require(outcome != Sent::failed, "packet send");
       if (outcome == Sent::dropped) blocked = true;
@@ -340,13 +360,13 @@ struct Association {
       FW_COUNT(adapter_reads, 1);
       if (n < 0 && (errno == EAGAIN || errno == EINTR)) { FW_COUNT(adapter_empty, 1); return; }
       require(n > 0, "adapter closed");
-      if (size_t(n) > inner_mtu) { FW_COUNT(out_oversize, 1); continue; }
+      if (size_t(n) > inner_mtu) { count_oversize(); continue; }
       FW_COUNTERS(++taken; ++path_counters.inner_read; path_counters.inner_read_bytes += size_t(n));
       if (single_pass && internet && !finish && local_slot == assignment.slot() && !admission.restricted &&
           !(dual && buf[0] >> 4 == 6)) {
         Route route{leased.destination, leased.source};
         const auto view = exit_checked(route, Bytes(buf).first(n), false);
-        if (!view) { FW_COUNT(out_denied, 1); continue; }
+        if (!view) { count_outbound(); continue; }
         send(encode_single_checked(frame.first(single_header + n), view));
         continue;
       }

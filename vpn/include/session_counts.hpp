@@ -4,7 +4,9 @@
 struct SessionCounts {
   long long observed{std::time(nullptr)};
   SessionEvents totals{};
-  long long worker{},cpu{-1};
+  PolicyOutcomes drops{};
+  long long lag{-1};
+  long long worker{},cpu{-1},peak_kib{-1},handshake_ms{-1};
   unsigned paid{},free{},dedicated{},unknown{},pending{};
   bool bounded(unsigned n) const {
     return paid<=n && free<=n && dedicated<=n && unknown<=n && pending<=n &&
@@ -34,7 +36,16 @@ struct SessionReporter {
     if (sockets[1]<0) return;
     SessionCounts counts;
     counts.totals=events;
+    counts.drops=outcomes;
+    if (registry::leases.issued>0 && registry::leases.issued<=counts.observed)
+      counts.lag=counts.observed-registry::leases.issued;
     counts.worker=getpid();
+    struct rusage usage{};
+    if (!getrusage(RUSAGE_SELF,&usage)) counts.peak_kib=usage.ru_maxrss;
+    static SessionEvents baseline{};
+    if (events.handshakes>baseline.handshakes)
+      counts.handshake_ms=(events.elapsed_ms-baseline.elapsed_ms)/(events.handshakes-baseline.handshakes);
+    baseline=events;
     // CPU percentage of one core. Use elapsed time, not a nominal tick.
     static auto previous=Time::now();
     static auto ticks=std::clock();
@@ -55,11 +66,15 @@ struct SessionReporter {
     const auto now=std::time(nullptr);
     if (c.observed<=now-15 || c.observed>now) return;
     // Do not use the signed registry writer or its lock for transient stats.
-    char data[256];
+    char data[640];
     const auto& e=c.totals;
-    int len=std::snprintf(data,sizeof(data),"%lld %u %u %u %u %u %lld %lld %llu %llu %llu %llu %llu\n",
+    int len=std::snprintf(data,sizeof(data),"%lld %u %u %u %u %u %lld %lld %llu %llu %llu %llu %llu %lld %llu %lld "
+       "%lld %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
        c.observed,c.paid,c.free,c.dedicated,c.unknown,c.pending,
-       c.worker,c.cpu,e.opened,e.replaced,e.retired,e.adapter_failures,e.io_failures);
+       c.worker,c.cpu,e.opened,e.replaced,e.retired,e.adapter_failures,e.io_failures,
+       c.peak_kib,e.handshake_failures,c.handshake_ms,c.lag,c.drops.inbound,c.drops.outbound,
+       c.drops.oversize,e.revoked,e.closed,e.durations[0],e.durations[1],e.durations[2],
+       e.durations[3],e.durations[4],e.durations[5]);
     if (len<=0 || size_t(len)>=sizeof(data)) return;
     const auto tmp=".session-counts.tmp";
     (void)unlink(tmp);
