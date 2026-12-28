@@ -8,7 +8,9 @@ constexpr unsigned dedicated_slots = 8;
 #else
 constexpr unsigned dedicated_slots = 3;
 #endif
+unsigned app_channels = 32;
 constexpr unsigned app_end = 31; // zero-based exclusive end, slot 32 monitors
+#include "grant_pages.hpp"
 bool paid = false;
 std::string audience;
 struct Leases {
@@ -46,7 +48,7 @@ Leases parse_leases(const std::string& body) {
       for (std::string id; input >> id;) {
         require(id.size()==32 && id.find_first_not_of("0123456789abcdef")==id.npos, "revocation id");
         if (result.coordinated) {
-          require(result.permitted.size()<56 && !result.accepts(id), "invalid app set");
+          require(result.permitted.size()<2*(app_channels-1-dedicated_slots) && !result.accepts(id), "invalid app set");
           result.permitted.push_back(id);
         } else result.revoked.push_back(id);
       }
@@ -91,6 +93,7 @@ void refresh_leases() {
 
 bool product_pool = false;
 bool direct(unsigned i) {
+  if (i>=32) return product_pool && leases.coordinated && i<app_channels;
   return product_pool && i>=(leases.coordinated ? dedicated_slots : 28u) && i<app_end && read_file(slot_file(i),true).empty();
 }
 // A restarted worker may still have an unexpired coordinated snapshot on
@@ -117,7 +120,7 @@ bool product_continues(long long now, const std::string& id) {
 bool independent(unsigned i) { return !access_key.empty() && i < 31; }
 
 bool listed(unsigned i, const std::string& id, long long now) {
-  return leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
+  return i < leases.ends.size() && leases.issued <= now + 5 && now < leases.ends[i] && leases.ids[i] == id;
 }
 
 bool permitted(unsigned i, const std::string& id) {
@@ -130,7 +133,7 @@ bool permitted(unsigned i, const std::string& id) {
 // A root-owned key descriptor selects exactly one profile. A failed JWT
 // must never be retried as an older snapshot.
 std::string verified_body(const std::string& packet, std::string pk, long long now) {
-  require(!pk.empty() && packet.size() <= 4096, "lease input");
+  require(!pk.empty() && packet.size() <= (app_channels>32 ? grant_pages::wire_limit : 4096), "lease input");
   if (pk.back() == '\n') pk.pop_back();
   auto hex = [](const std::string& text, unsigned n) {
     require(text.size() == n * 2 && text.find_first_not_of("0123456789abcdef") == text.npos, "lease hex");
@@ -142,12 +145,20 @@ std::string verified_body(const std::string& packet, std::string pk, long long n
   constexpr std::string_view prefix = "fortisauth-v1 ";
   if (pk.starts_with(prefix)) {
     const auto key = hex(pk.substr(prefix.size()),32);
-    const auto token = fortis::auth::VerifyServiceToken(packet,key,"vpn.grants",audience,now);
-    require(token.has_value(), "service token");
-    const auto next = parse_leases(token->data);
-    require(next.issued == token->issued && token->expires == next.issued + 900,
-            "service token lifetime");
-    return token->data;
+    long long issued = 0;
+    auto verify = [&](std::string_view part) {
+      const auto token = fortis::auth::VerifyServiceToken(part,key,"vpn.grants",audience,now);
+      require(token && (!issued || issued==token->issued) && token->expires==token->issued+900,
+              "service token lifetime");
+      issued=token->issued;
+      return token->data;
+    };
+    const bool paged = packet.starts_with("FWP1\n");
+    require(!paged || (product_pool && app_channels>32), "expanded app pool required");
+    auto body = paged ? grant_pages::assemble(packet,verify) : verify(packet);
+    const auto next = parse_leases(body);
+    require(next.issued == issued && (!paged || next.coordinated), "checkpoint identity");
+    return body;
   }
   require(packet.size() > 129 && packet[128] == '\n', "signature length");
   const auto raw = hex(pk,32), sig = hex(packet.substr(0,128),64);
@@ -164,7 +175,7 @@ std::string verified_body(const std::string& packet, std::string pk, long long n
 // Reserve all dedicated slots even if no legacy customer is currently connected.
 // The CLI can lower the ceiling or drain the gateway without killing peers.
 unsigned app_budget(const std::string& raw) {
-  const vpn::point::capacity::Profile profile{32,true};
+  const vpn::point::capacity::Profile profile{app_channels,true};
   const auto target = vpn::point::capacity::parse(profile,raw).target(profile);
   return target > dedicated_slots ? target-dedicated_slots : 0;
 }
@@ -174,7 +185,7 @@ int accept_leases(CheckPool check_pool) {
   require(paid, "paid gateway required");
   std::string packet;
   for (char byte; std::cin.get(byte);) {
-    require(byte && packet.size() < 4096, "lease length");
+    require(byte && packet.size() < (app_channels>32 ? grant_pages::wire_limit : 4096), "lease length");
     packet += byte;
   }
   require(std::cin.eof(), "lease input");

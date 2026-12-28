@@ -63,7 +63,7 @@ Profile running() {
   auto raw = registry::read_file(owner_file);
   std::istringstream in(raw);
   Profile p{};
-  require((in >> p.provisioned >> p.reserved) && p.provisioned && p.provisioned <= max_devices &&
+  require((in >> p.provisioned >> p.reserved) && p.provisioned && p.provisioned <= (p.reserved ? vpn::point::capacity::ceiling : unsigned(max_devices)) &&
           (!p.reserved || p.provisioned >= monitor) && p.encode() == raw, "gateway profile");
   return p;
 }
@@ -96,9 +96,10 @@ int command(int argc, char** argv) {
     require(!before.drain && std::to_string(before.revision) == argv[1] &&
             std::to_string(before.limit) == argv[2], "stale capacity observation");
     const std::string_view target = argv[3];
-    require(target == "32" || target == "48" || target == "64", "invalid capacity step");
-    policy.limit = target == "32" ? 32u : target == "48" ? 48u : 64u;
-    require(before.limit >= 32 && before.limit <= 64 && policy.limit <= p.provisioned &&
+    const auto parsed = std::from_chars(target.data(), target.data() + target.size(), policy.limit);
+    require(parsed.ec == std::errc{} && std::to_string(policy.limit) == target &&
+            vpn::point::capacity::automatic(policy.limit), "invalid capacity step");
+    require(vpn::point::capacity::automatic(before.limit) && policy.limit <= p.provisioned &&
             (policy.limit + 16 == before.limit || before.limit + 16 == policy.limit),
             "unavailable capacity step");
   } else if (set) {

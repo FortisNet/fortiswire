@@ -194,7 +194,7 @@ They do not qualify larger public exits, mobile clients or paid capacity.
 
 ### Stage 3.3 conditional capacity changes
 
-The automatic controller uses `fortiswired --capacity resize REVISION OLD NEW` on a disposable private gateway. Under the existing admission lock, the command compares the revision and old limit, rejects drains and accepts only adjacent changes among 32, 48 and 64 within the provisioned count. For example, `--capacity resize 7 32 48` succeeds only if revision 7 still describes a running, undrained 32 limit with at least 48 provisioned slots. A repeated command fails. A normal 32-slot build cannot expand beyond 32. No additional network endpoint is involved.
+The automatic controller uses `fortiswired --capacity resize REVISION OLD NEW` on a qualified gateway. Under the existing admission lock, the command compares the revision and old limit, rejects drains and accepts adjacent 16-channel changes between 32 and 256 within the provisioned count. For example, `--capacity resize 7 32 48` succeeds only if revision 7 still describes a running, undrained 32 limit with at least 48 provisioned slots. A repeated command fails. An unexpanded 32-slot profile stays at 32. No additional network endpoint is involved.
 
 The manual CLI remains independent. To test real conditional growth at 16 and 24 live TUNs, run `sh tools/qualify-channels.sh` in the matching account-page checkout. That harness owns the isolated test inputs. The [Stage 3.3 guide](../../../account-page/docs/stage-3.3.md) describes timers, operator precedence, paired reversals, lab-only flags and the production release boundary.
 
@@ -205,3 +205,40 @@ A restarted product supervisor remembers its disk revision. A newer signed check
 Set `FW_FULL_GRACE_TEST=1` together with both flags above to exercise the real ten-minute cutoff. This fixture requests adaptive transport because the normal four-minute session expires first. The grace policy never overrides transport expiry. It checks an active stream at snapshot age 580 seconds, retirement at age 600 seconds within polling tolerance and fresh recovery. Only established coordinated product associations with a listed ID and unexpired credential can continue. An explicit withdrawal ends coverage immediately upon installation. A silent publisher can delay enforcement of a cancellation until the earlier of credential expiry and ten minutes from the last signed issue time. No new admission, replacement or restart inherits this allowance.
 
 The harness moves clients explicitly. Each printed duration includes the stop command, process checks, scripted client startup and two counter reads 600 ms apart. The Docker network has no public exit. Use the [Stage 3.5 qualification guide](../../../account-page/docs/stage-3.5.md) for the separate phone and internet checks.
+
+### Manual stress runs with 200–300 users
+
+Use the [stress test guide](stress.md) to start multiple isolated managed gateways,
+add real tunnel clients while raising the slot limit, and verify graceful draining.
+The load generator runs only on explicit invocation. Normal test discovery runs
+only the fast driver checks in `test_stress.py`.
+
+## Stage 3.7 product gateway
+
+The root-owned file `app-channels.v1` in the managed gateway registry
+contains a single decimal number followed by a newline. Supported ceilings
+range from 32 through 256 in steps of 16. A new expanded product profile
+starts at 64 when possible. Existing `capacity.v1` state takes precedence.
+Omitting the provisioning file preserves the original profile. The 32
+listeners and device certificate pins stay in place. The extra channels
+exist only for coordinated product devices. Enable them only after preparing
+the host's forwarding rules for the entire profile.
+
+For example, two clients can both use listener 9 yet receive separate local
+interfaces. The authenticated client still sees its original wire address.
+The gateway rewrites the address and updates IPv4 and TCP/UDP checksums in
+both directions. Physical slot 128 maps to 192.0.2.129, slot 129 to
+198.51.100.1 and slot 256 to 198.51.100.128. The internal descriptor message
+uses 16 bits so slot 256 cannot wrap to zero. Slot 32 stays reserved.
+Overflow interfaces never own a public socket or an independent pin.
+
+A complete grant list can contain two IDs per device during handover. Large
+lists use an FWP1 envelope of up to eight individually authenticated pages.
+Each page binds its index, page count and the same full-body digest. The
+gateway verifies the audience, issue time, every signature and the complete
+body before replacing state. No prefix can authorize a subset of the list.
+The verification limit for each token stays at 4096 bytes.
+
+See the [paired controller guide](../../../account-page/docs/stage-3.7.md)
+for the failover tests, rollout and rollback. The pin-only stress harness
+and the expanded product test exercise different admission paths.

@@ -59,6 +59,13 @@ if test "${FW_MANAGED_TEST:-0}" = 1; then
     sleep .1
   done
   vpn status | grep '"limit":32'
+  if test "${FW_STRESS_TEST:-0}" = 1; then
+    # Keep the cleanup trap in linux-test.sh alive until the driver closes stdin.
+    test "$size" = 64
+    printf 'READY %s %s %s %s\n' "$a" "$b" "$client" "$server"
+    read -r result && test "$result" = finished
+    exit $?
+  fi
   if vpn slots set "$((size+1))"; then exit 1; fi
   if test -n "${FW_CHANNEL_DRIVER:-}"; then
     test "$size" = 64

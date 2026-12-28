@@ -39,17 +39,37 @@ created=1
 start() {
   dual=no
   if test "${FW_DUAL_TEST:-0}" = 1; then dual=yes; fi
+  duration=1800
+  role=${1:-client}
   set --
-  if test "${FW_MANAGED_TEST:-0}" = 1; then set -- --cap-add SETUID --cap-add SETGID; fi
+  # Exercise the same soft and hard descriptor limit as London.
+  if test "${FW_EXPANDED_TEST:-0}" = 1; then set -- --ulimit nofile=1024:1024; fi
+  if test "${FW_MANAGED_TEST:-0}" = 1; then set -- "$@" --cap-add SETUID --cap-add SETGID; fi
+  if test "${FW_STRESS_TEST:-0}" = 1; then
+    duration=5400
+    # A separate Docker test host cannot bind-mount the driver's checkout.
+    set -- "$@" --pull never --tmpfs /point:rw,noexec,nosuid
+    if test "$role" = gateway; then
+      set -- "$@" --cpus 1 --memory 436m --memory-swap 436m
+    fi
+  else
+    set -- "$@" -v "$root/point:/point:ro"
+  fi
   docker run -d "$@" -e FW_DUAL_STACK="$dual" --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
     --security-opt no-new-privileges --device /dev/net/tun:/dev/net/tun:rw \
     -e FORTIS_DISPOSABLE_LAB=yes -e FW_SHARED_GATEWAY="${FW_SHARED_GATEWAY:-no}" --tmpfs /run/fw:rw,exec,nosuid,mode=0700 \
-    -v "$root/point:/point:ro" -w /run/fw "$image" sleep 1800
+    -w /run/fw "$image" sleep "$duration"
 }
-a=$(start)
-b=$(start)
+a=$(start client)
+b=$(start gateway)
 tar_options=
 if tar --version | grep -q bsdtar; then tar_options=--no-xattrs; fi
+if test "${FW_STRESS_TEST:-0}" = 1; then
+  for container in "$a" "$b"; do
+    (cd point; COPYFILE_DISABLE=1 tar $tar_options -cf - agent.py linux_check.py capacity.py stress_peer.py) |
+      docker exec -i "$container" tar --no-same-owner -C /point -xf -
+  done
+fi
 install_role() {
   (cd "$tmp"; COPYFILE_DISABLE=1 tar $tar_options -cf - "$3" ca.pem client.pem server.pem "$2.key") |
     docker exec -i "$1" tar --no-same-owner -xf -

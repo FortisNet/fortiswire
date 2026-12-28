@@ -8,6 +8,10 @@
 // Keep policy arithmetic independent of the filesystem and packet workers.
 // Counts include the monitor in the configured limit, never in client usage.
 namespace vpn::point::capacity {
+constexpr unsigned floor = 32, initial = 64, ceiling = 256, step = 16;
+constexpr bool automatic(unsigned n) {
+  return n >= floor && n <= ceiling && n % step == 0;
+}
 constexpr unsigned monitor = 32;  // one-based dual-authority canary
 
 struct Profile {
@@ -37,7 +41,7 @@ struct Policy {
 };
 
 inline Policy parse(Profile p, const std::string& raw) {
-  Policy value{std::min(p.provisioned, 32u)};
+  Policy value{std::min(p.provisioned, p.reserved ? initial : floor)};
   if (!raw.empty()) {
     std::istringstream in(raw);
     if (!(in >> value.limit >> value.drain >> value.revision) || !value.limit ||

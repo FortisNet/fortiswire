@@ -12,6 +12,9 @@ if test "${FW_FAILOVER_TEST:-0}" = 1; then
 fi
 "$FW_MIXED_GENERATOR" "$tmp" "$server" "${backup:-}"
 configure_gateway() {
+if test "${FW_EXPANDED_TEST:-0}" = 1; then
+  docker exec "$1" sh -ec 'mkdir -p /var/lib/fortis/fortiswire; echo 256 >/var/lib/fortis/fortiswire/app-channels.v1'
+fi
 docker exec -i "$1" sh -ec '
   state=/var/lib/fortis/fortiswire
   mkdir -p "$state"; chmod 711 "$state"
@@ -71,7 +74,11 @@ check_traffic() {
   ' sh "$1" "$first" || { logs; exit 1; }
 }
 if test "${FW_FAILOVER_TEST:-0}" = 1; then
-  . ./point/failover.sh
+  if test "${FW_EXPANDED_TEST:-0}" = 1; then
+    . ./point/expanded.sh
+  else
+    . ./point/failover.sh
+  fi
   exit 0
 fi
 sleep .6

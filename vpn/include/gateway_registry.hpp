@@ -4,7 +4,7 @@
 namespace registry {
 bool managed = false;
 std::vector<unsigned char> admission_key, access_key;
-std::array<std::string, max_devices> loaded;
+std::array<std::string, capacity::ceiling> loaded;
 constexpr char directory[] = "/var/lib/fortis/fortiswire";
 
 bool digest(std::string_view id) {
@@ -30,7 +30,7 @@ std::string read_file(const std::string& name, bool optional = false) {
   File file(fd);
   struct stat st{};
   require(!fstat(fd, &st) && S_ISREG(st.st_mode) && !st.st_uid && !(st.st_mode & 0022) &&
-          st.st_size > 0 && st.st_size <= ((name=="authority.bundle" || name=="authority-root.pub") ? 10000 : 4096), "unsafe gateway file");
+          st.st_size > 0 && st.st_size <= ((name=="leases" || name.starts_with("leases.")) ? 20000 : (name=="authority.bundle" || name=="authority-root.pub") ? 10000 : 4096), "unsafe gateway file");
   std::string data(st.st_size, 0);
   require(read(fd, data.data(), data.size()) == st.st_size && data.find('\0') == data.npos, "gateway read");
   return data;
@@ -150,6 +150,16 @@ std::vector<std::string> config() {
     args[0] = "paid-exit";
   }
   product_pool = !access_key.empty() && !read_file("product-ca.pem",true).empty();
+  // Root-owned opt-in. Existing 32-listener profiles remain unchanged.
+  const auto channels = read_file("app-channels.v1",true);
+  if (!channels.empty()) {
+    unsigned n{};
+    auto parsed=std::from_chars(channels.data(),channels.data()+channels.size(),n);
+    require(product_pool && args.size()==34 && args[0]=="paid-exit" &&
+            parsed.ec==std::errc{} && channels==std::to_string(n)+"\n" &&
+            capacity::automatic(n), "invalid app channel profile");
+    app_channels=n;
+  }
   require(args.size() >= 3 && args.size() <= max_devices + 2 &&
           (args[0] == "private" || args[0] == "exit" || args[0] == "paid-exit" || args[0] == "paid-private"), "gateway configuration");
   paid = args[0] == "paid-exit" || args[0] == "paid-private";

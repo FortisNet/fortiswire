@@ -4,6 +4,10 @@
 using namespace vpn::point::capacity;
 
 int main() {
+  for (unsigned n=1; n<=300; ++n)
+    assert(automatic(n) == (n >= 32 && n <= 256 && n % 16 == 0));
+  assert(parse({256,true},"").limit == 64);
+  assert(parse({256,true},"48 0 1\n").limit == 48);
   assert(parse({128, false}, "").limit == 32);
   assert(parse({2, false}, "").limit == 2);
   const Profile production{32, true};

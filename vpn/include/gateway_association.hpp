@@ -227,7 +227,7 @@ struct Association {
     auto buf = frame.subspan(single_header);
     if (admission.restricted && !trial::permitted(Bytes(buf).first(n),false)) return {};
     if (dual && buf[0] >> 4 == 6) return encode_v6(frame.first(single_header + n), assignment.slot(), false);
-    const auto leased = lease_route(local_slot);
+    const auto leased = local_route(local_slot);
     Route route{leased.destination, leased.source};
     if (internet && !exit_route(route, Bytes(buf).first(n), false)) return {};
     if (internet && finish) finish_tcp_checksum(buf.first(n));
@@ -242,7 +242,7 @@ struct Association {
   void transmit(int tun, Scratch& scratch, bool internet, bool finish, int budget) {
     auto frame = std::span(scratch).subspan<16 - single_header>();
     auto buf = frame.subspan<single_header, max_packet>();
-    const auto leased = lease_route(local_slot);
+    const auto leased = local_route(local_slot);
 #ifdef FW_PATH_COUNTERS
     uint64_t taken = 0;
     struct Turn { uint64_t& n; ~Turn() { path_counters.took(n); } } turn{taken};
