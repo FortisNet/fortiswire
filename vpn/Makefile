@@ -6,8 +6,13 @@ HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.h
 TESTS = segmented unit single_pass scheduler compact aggregate receiver renew worker transport mobile stream stress
 TESTS += peer_sources exit_policy agent_dns capacity
 ifeq ($(shell uname -s),Linux)
-TESTS += roaming handover accelerator
+TESTS += roaming handover accelerator accelerator_relay
 endif
+# The relay test imitates or fails these calls.
+RELAY_CALLS = socket bind listen shutdown setsockopt getsockopt getpeername getsockname connect accept4 send recv pread
+RELAY_CALLS += epoll_create1 epoll_ctl epoll_wait setrlimit setgroups setgid setuid
+RELAY_WRAP = $(addprefix -Wl$(comma)--wrap=,$(RELAY_CALLS))
+comma := ,
 BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch queues segments
 .PHONY: all check fuzz benchmarks
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -21,6 +26,20 @@ $(OUT)/%: tests/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
 $(OUT)/%: bench/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+$(OUT)/accelerator_relay: LDLIBS += $(RELAY_WRAP)
+# Linux only. Fails unless the two tests run every line of the accelerator.
+.PHONY: accelerator-coverage accelerator-sanitize
+COVERAGE = -std=c++20 -O0 -g -pthread --coverage -fprofile-update=atomic
+accelerator-coverage: tests/accelerator.cpp tests/accelerator_relay.cpp $(HEADERS)
+	rm -rf $(OUT)/coverage && mkdir -p $(OUT)/coverage
+	$(CXX) $(CPPFLAGS) $(COVERAGE) tests/accelerator.cpp -lssl -lcrypto -o $(OUT)/coverage/accelerator
+	$(CXX) $(CPPFLAGS) $(COVERAGE) tests/accelerator_relay.cpp $(RELAY_WRAP) -lssl -lcrypto -o $(OUT)/coverage/accelerator_relay
+	sh tests/accelerator_coverage.sh $(OUT)/coverage
+# The relay test again, with the address and undefined behaviour checks.
+accelerator-sanitize: tests/accelerator_relay.cpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+	  tests/accelerator_relay.cpp $(RELAY_WRAP) -lssl -lcrypto -o $(OUT)/accelerator_checked
+	$(OUT)/accelerator_checked
 ACCOUNT_PAGE ?= $(abspath ../../account-page)
 .PHONY: check-admission
 check-admission: $(OUT)/admission $(OUT)/fortis-link

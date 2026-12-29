@@ -27,6 +27,14 @@ jobs:
         run: echo 'e226a0969a1bb3797409c7026bf9463a128d03019952ad973b26a25e3a6613a0  vpn/include/fortisauth_authority.hpp' | sha256sum --check
       - name: Test Linux workers with disposable credentials
         run: make -C vpn -j2 check
+      - name: Test every line of the TCP accelerator with the kernel's BBR
+        env:
+          FW_REQUIRE_BBR: '1'
+        run: |
+          sudo modprobe tcp_bbr
+          sudo sysctl -w net.ipv4.tcp_allowed_congestion_control='reno cubic bbr'
+          make -C vpn accelerator-coverage
+          make -C vpn accelerator-sanitize
       - name: Verify benchmark calculations and paper
         run: |
           python3 -B vpn/tests/compare_report_test.py
