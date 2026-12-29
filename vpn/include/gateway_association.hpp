@@ -14,6 +14,21 @@ static bool single_pass = false;
 static bool pressure_gate = true;
 // Whether outer datagrams keep Don't Fragment. FW_OUTER_DF=on or off.
 static bool outer_df = OUTER_DF_DEFAULT;
+// Receive queue of an established session. The kernel default of 208 KiB holds
+// under a hundred full-size records, so a worker that is held up for a few
+// milliseconds loses packets that already reached the host. Linux doubles the
+// request to cover its own bookkeeping: 512 KiB asks for a limit of 1 MiB.
+// FW_RECEIVE_BUFFER=system keeps the kernel default.
+static int session_receive_buffer = 512 * 1024;
+// Never shrinks a queue. Capped by net.core.rmem_max, and a refusal is
+// harmless: the session keeps the queue it has.
+static inline void widen_receive(int fd) {
+  int limit = 0;
+  socklen_t size = sizeof limit;
+  if (!session_receive_buffer || getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &limit, &size) ||
+      limit >= 2 * session_receive_buffer) return;
+  setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &session_receive_buffer, sizeof session_receive_buffer);
+}
 // Experiment, plan phase 8, off by default. FW_AGGREGATE=4 lets IPv4 exit
 // packets that are waiting together share a record and accepts such records.
 // Only for plain exit sessions on their own slot whose client has it on too.

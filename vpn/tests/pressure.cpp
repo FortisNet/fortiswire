@@ -226,8 +226,53 @@ static void association_accounting() {
   require(remote.ep.ready() && remote.state->valid(Time::now()), "drain ended the association");
 }
 
+// A burst that arrives while the worker is held up must wait in the socket.
+static size_t burst_kept(bool widen) {
+  lab::Link link;
+  int before = 0, after = 0, larger = 0;
+  socklen_t size = sizeof before;
+  auto limit = [&](int& value) {
+    require(!getsockopt(link.b.fd(), SOL_SOCKET, SO_RCVBUF, &value, &size), "receive limit");
+  };
+  limit(before);
+  if (widen) widen_receive(link.b.fd());
+  limit(after);
+  require(widen ? after > before : after == before, "receive queue size");
+  std::array<Byte, 1447> record{};
+  for (int i = 0; i < 300; ++i)
+    require(send(link.a.fd(), record.data(), record.size(), 0) == ssize_t(record.size()), "burst");
+  size_t kept = 0;
+  while (recv(link.b.fd(), record.data(), record.size(), MSG_DONTWAIT) > 0) ++kept;
+  // A queue that is already larger is left alone.
+  if (widen) {
+    const int configured = session_receive_buffer;
+    session_receive_buffer = configured / 4;
+    widen_receive(link.b.fd());
+    session_receive_buffer = configured;
+    limit(larger);
+    require(larger == after, "receive queue shrank");
+  }
+  return kept;
+}
+static void receive_queue() {
+  const auto kept = burst_kept(false), widened = burst_kept(true);
+  std::printf("burst of 300 full records: %zu kept by default, %zu with the session queue\n", kept, widened);
+  // Older kernels cap an unprivileged request at 208 KiB, doubled to 416 KiB.
+  require(widened > kept, "session queue keeps more of a burst");
+  const int configured = std::exchange(session_receive_buffer, 0);
+  lab::Link link;
+  int before = 0, after = 0;
+  socklen_t size = sizeof before;
+  getsockopt(link.a.fd(), SOL_SOCKET, SO_RCVBUF, &before, &size);
+  widen_receive(link.a.fd());
+  getsockopt(link.a.fd(), SOL_SOCKET, SO_RCVBUF, &after, &size);
+  require(before && before == after, "off switch");
+  session_receive_buffer = configured;
+}
+
 int main() {
   alarm(60);
+  receive_queue();
   if (!experimental::hardware_available()) {
     std::puts("SKIPPED: managed records need AES acceleration on this host");
     return 77;

@@ -85,6 +85,7 @@ The point worker that the mobile clients embed, and the shared gateway dispatche
 | Setting | Where | Default | Scalar loop |
 |---|---|---|---|
 | `FW_RECEIVE_BURST` | environment of `fortiswired` | 4 | `FW_RECEIVE_BURST=1` |
+| `FW_RECEIVE_BUFFER` | environment of `fortiswired` | 1 MiB receive queue per admitted session | `FW_RECEIVE_BUFFER=system` |
 | `Supervisor::receive_burst` | embedded clients and `fortis-link` | 4 | 1 |
 | `Supervisor::renewal_headroom_ms` | embedded clients | 0, the fixed 65,536-record reserve | 0 |
 
