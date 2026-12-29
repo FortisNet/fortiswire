@@ -25,7 +25,7 @@ def verify():
             digest, path = line.split("  ", 1)
             require(hashlib.sha256((HERE/path).read_bytes()).hexdigest() == digest, path)
     run("analyse.py", "--check")
-    for name, target in (("report", "tables"), ("factors", "factors")):
+    for name, target in (("report", "tables"), ("factors", "factors"), ("accelerator", "accelerator")):
         expected = (HERE / "matrix" / (target+".tex")).read_text()
         require(run("matrix/"+name+".py") == expected, "stale "+target)
     print(run("matrix/offload.py").strip())

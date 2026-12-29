@@ -24,7 +24,7 @@ pdfkeywords={FortisNet, FortisWire, VPN protocol, WireGuard, packet aggregation,
 \title{FortisWire: A High-Speed VPN Protocol for Linux}
 \author{Dawid Planeta\enspace$\cdot$\enspace{\normalfont\small\href{mailto:dawid.planeta@fortisnet.io}{\texttt{dawid.planeta@fortisnet.io}}}\\[1pt]
 {\normalsize FortisNet Research Department}\\[1pt]{\normalsize United Kingdom}}
-\date{15 December 2026}
+\date{29 December 2026}
 \newcommand{\lead}[1]{\noindent #1\par}
 \newcommand{\captext}[2]{\par\smallskip{\small\noindent\textbf{#1}\enspace #2\par}}
 \newcommand{\note}[1]{\par #1\par}
@@ -528,6 +528,7 @@ The size sweep in Section 17 changes the packet limit while holding the AEGIS pa
 \input{crossover}
 \input{receive-drain}
 \input{later-changes}
+\input{bbr}
 
 \section{Reproducibility}
 The published scripts generate the quantitative comparisons. Tables 1--5 and 9 show the app in 42 LinuxKit trials and the kernel in a separate ARM64 study. Each kernel comparison uses the WireGuard boot with the same workload and repetition. The 36 boots cover three implementations, four workloads and three repetitions. The summary includes all three implementations. Sections 17--19 report separate experiments on the same host, and Tables 6--8 come from 63 packet trials, 18 session runs and 12 registry timings. A fresh experiment samples a different scheduler and host state, so new trials belong beside these ranges and not inside them. The last page describes the ARM64 study.
@@ -537,7 +538,7 @@ We measured \href{https://github.com/FortisNet/node/commit/1ed7eebe60fbaf287d2cf
 Table 10 uses a separate series of 16 observations, in which the four labels $A,B,C,D$ denote DTLS with limits one and four, then direct AEGIS with limits one and four. The run order was $ABDC$, $BCAD$, $CDBA$, $DACB$, and an automated validator checks that order, trial duration, counters, quantiles and record sizes before computing paired ratios.
 
 \subsection*{Model checks}
-Finite checks compare the bitmap with a set on 20,736 four-event traces, compare greedy packing with dynamic programming on 62,500 inputs and enumerate independent losses at $p=1/2$ for 256 four-record profiles. These checks exercise the mathematical models separately from the C++ implementation.
+Finite checks compare the bitmap with a set on 20,736 four-event traces, compare greedy packing with dynamic programming on 62,500 inputs and enumerate independent losses at $p=1/2$ for 256 four-record profiles. For the section on BBR they step the congestion windows and the probing cycle and compare them with Propositions~\ref{prop:lossbased} and~\ref{prop:bbr}. These checks exercise the mathematical models separately from the C++ implementation.
 
 \subsection*{Interpreting the comparison}
 Table 9 uses the same observations as Tables 1 and 2, and each percentage uses WireGuard as the denominator. The byte comparison normalises to the same amount of delivered inner data, and the memory column subtracts the two medians. No trial from another publication enters any of these calculations.
@@ -604,6 +605,11 @@ The research quotations in Sections 21 and 22 refer to the linked editions in th
 \bibitem{blackhole} K. Lahey. \href{https://www.rfc-editor.org/rfc/rfc2923}{TCP Problems with Path MTU Discovery}. RFC 2923, 2000. Section 2.1 describes the black hole.
 \bibitem{scaling} Linux kernel documentation. \href{https://docs.kernel.org/networking/scaling.html}{Scaling in the Linux Networking Stack}. Receive-side scaling and packet steering.
 \bibitem{sslerror} OpenSSL. \href{https://docs.openssl.org/3.5/man3/SSL_get_error/}{SSL\_get\_error}. Manual page, version 3.5. The error queue must be empty before the I/O operation.
+\bibitem{mathis} M. Mathis, J. Semke, J. Mahdavi and T. Ott. \href{https://doi.org/10.1145/263932.264023}{The Macroscopic Behavior of the TCP Congestion Avoidance Algorithm}. ACM SIGCOMM Computer Communication Review 27(3), 1997.
+\bibitem{cubic} L. Xu, S. Ha, I. Rhee, V. Goel and L. Eggert. \href{https://www.rfc-editor.org/rfc/rfc9438}{CUBIC for Fast and Long-Distance Networks}. RFC 9438, 2023. Section 5 gives the average window.
+\bibitem{bbr} N. Cardwell, Y. Cheng, C. S. Gunn, S. H. Yeganeh and V. Jacobson. \href{https://doi.org/10.1145/3009824}{BBR: Congestion-Based Congestion Control}. Communications of the ACM 60(2), 2017.
+\bibitem{pep} J. Border, M. Kojo, J. Griner, G. Montenegro and Z. Shelby. \href{https://www.rfc-editor.org/rfc/rfc3135}{Performance Enhancing Proxies Intended to Mitigate Link-Related Degradations}. RFC 3135, 2001.
+\bibitem{hock} M. Hock, R. Bless and M. Zitterbart. \href{https://doi.org/10.1109/ICNP.2017.8117540}{Experimental Evaluation of BBR Congestion Control}. IEEE International Conference on Network Protocols, 2017.
 \end{thebibliography}}
 \pdfbookmark[1]{Availability and disclosures}{disclosures}
 \input{source-index}

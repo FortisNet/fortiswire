@@ -1,0 +1,94 @@
+\pdfbookmark[1]{Ending TCP at the gateway}{bbr}
+\section*{Ending TCP at the gateway and sending with BBR}
+\lead{The tunnel protects packets but does not decide how fast they are sent. That is up to the TCP sender, and on a link that loses one packet in a hundred the usual sender reaches about 3\% of the link. The managed gateway can now end web connections itself and send with BBR. In a two-machine test, downloads over such a link rose from 2.2 to 90.6\,Mbit/s.}
+
+\subsection*{What changes on the path}
+Without the accelerator one TCP connection runs from the customer's device to the website and the gateway only forwards its packets. With it the gateway accepts the connection, opens a second one to the same address and copies the bytes between them, an arrangement known as a split connection~\cite{pep}. TLS stays end to end, because only TCP ends at the gateway. Both of the gateway's sockets use BBR~\cite{bbr}. It handles TCP to ports 80 and 443 and leaves UDP and QUIC alone. If it is full, stopped or missing, connections are forwarded as before.
+
+Two properties of the sender matter. CUBIC~\cite{cubic}, the Linux default, reads every lost packet as a full path and slows down. BBR measures how fast data arrives and how long the shortest round trip takes, and sends at that rate.
+
+\subsection*{Why a loss-based sender cannot fill a lossy link}
+Let $T$ be the round trip, $M$ the segment size in bits, $C$ the rate the link can deliver and $p$ the share of packets lost for reasons other than congestion. As in the standard analysis~\cite{mathis,cubic}, one packet in every $1/p$ is lost, and the sender has reached a steady cycle.
+
+\begin{proposition}[Loss caps a loss-based sender]\label{prop:lossbased}
+A sender that adds $\alpha$ segments per round trip and keeps the fraction $\beta$ of its window after a loss has the average rate
+\begin{equation}\label{eq:aimd}
+ X=\frac{M}{T}\sqrt{\frac{\alpha(1+\beta)}{2(1-\beta)\,p}} .
+\end{equation}
+A sender on CUBIC's curve $w(t)=\gamma(t-K)^3+W$ has
+\begin{equation}\label{eq:cubic}
+ X=\frac{M}{T}\Bigl(\frac{\gamma(3+\beta)}{4(1-\beta)}\Bigr)^{1/4}\Bigl(\frac{T}{p}\Bigr)^{3/4}.
+\end{equation}
+Neither depends on $C$.
+\end{proposition}
+\begin{proof}
+In the first case the window climbs from $\beta W$ to $W$ in $(1-\beta)W/\alpha$ round trips with the mean $(1+\beta)W/2$. It therefore carries $(1-\beta^2)W^2/(2\alpha)$ segments between losses, which must equal $1/p$, so $W=\sqrt{2\alpha/((1-\beta^2)p)}$. Multiplying the mean window by $M/T$ gives (\ref{eq:aimd}).
+
+In the second case the window starts at $\beta W$, so $\gamma K^3=(1-\beta)W$, and it returns to $W$ after $K$ seconds. Its mean is
+\[
+ W-\frac1K\int_0^K\gamma(K-t)^3\,dt=W-\frac{\gamma K^3}{4}=\frac{3+\beta}{4}\,W .
+\]
+The segments sent in $K/T$ round trips are again $1/p$, so $\frac{K}{T}\cdot\frac{3+\beta}{4}W=\frac1p$. Substituting $K=((1-\beta)W/\gamma)^{1/3}$ and solving for $W$ gives a mean window of $\bigl(\gamma(3+\beta)/(4(1-\beta))\bigr)^{1/4}(T/p)^{3/4}$ and with it (\ref{eq:cubic}). The link rate appears in neither.
+\end{proof}
+Linux uses $\beta=0.7$ and $\gamma=0.4$, and on short paths it follows (\ref{eq:aimd}) with $\alpha=3(1-\beta)/(1+\beta)$, which reduces to $\frac MT\sqrt{3/(2p)}$. The larger of the two applies. For $T=50$\,ms, $p=0.01$ and $M=1{,}368\times8$ bits the window is $\sqrt{150}=12.2$ segments and $X=2.7$\,Mbit/s. A faster link would not help.
+
+\subsection*{Why a sender that measures the rate can}
+BBR keeps an estimate $B$, the highest delivery rate seen in the last ten round trips. It sends at $B$ for six round trips, at $\frac54B$ for one to look for more room and at $\frac34B$ for one to drain any queue. We treat traffic as a fluid. A share $p$ of each round is lost before the bottleneck, the link delivers at most $C$, and neither the window nor the receiver limits the sender.
+
+\begin{proposition}[Loss below 20\% does not hold BBR back]\label{prop:bbr}
+If $p<1/5$, the estimate rises from any $B_0>0$ to $C$ within
+\begin{equation}\label{eq:probe}
+ \Bigl\lceil\ln(C/B_0)\big/\ln\bigl(\tfrac54(1-p)\bigr)\Bigr\rceil
+\end{equation}
+cycles and stays there. From then on the useful data arrives at an average rate of at least $(1-p)\,C$.
+\end{proposition}
+\begin{proof}
+During the probing round $\frac54(1-p)B$ reaches the link, which delivers $\min(C,\frac54(1-p)B)$. As $p<1/5$, the factor $\frac54(1-p)$ exceeds one, so the estimate grows by it in every cycle until it reaches $C$, which gives (\ref{eq:probe}). It cannot exceed $C$, because no delivery rate does. A cycle has eight round trips and the estimate remembers ten, so the last probe is still in memory when the next one starts and the estimate does not fall.
+
+With $B=C$ the probing round delivers $\min(C,\frac54(1-p)C)=C$, and each steady round at least $(1-p)C$. The draining round brings $\frac34(1-p)C$. What the probing round brought beyond $C$, $\bigl(\frac54(1-p)-1\bigr)C$, waits in the queue and is delivered next. The two rounds together deliver $\frac54(1-p)C+\frac34(1-p)C=2(1-p)C$. So the average over the cycle is at least $(1-p)C$. Only lost data is sent again, so every delivered byte is useful.
+\end{proof}
+BBR also cuts its rate for 200\,ms in every ten seconds to measure the shortest round trip, which costs at most 2\%. With the 91.9\,Mbit/s that the clean link delivered, the bound for $p=0.01$ is $0.99\times0.98\times91.9=89.1$\,Mbit/s.
+
+\begin{corollary}[When ending the connection pays]\label{cor:split}
+Let $X_1$ and $X_2$ be the rates the two halves can sustain and $X$ the rate of the undivided connection. The gateway holds a bounded amount of data, so in the long run it cannot send more than it receives, and the split connection runs at $\min(X_1,X_2)$. The gain is $G=\min(X_1,X_2)/X$.
+\end{corollary}
+Three cases follow.
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \emph{BBR on the lossy half.} If the other half is not slower, $G\ge0.98\,(1-p)\,C/X$ with $X$ from Proposition~\ref{prop:lossbased}. On the 50\,ms path $X$ falls below $C$ as soon as one packet in about 60{,}000 is lost for other reasons, and at $p=0.01$ the bound is $G\ge33$.
+\item \emph{Splitting without BBR.} If all loss is on a half with round trip $T_1$, then $G\le T/T_1$ by (\ref{eq:aimd}) and $G\le(T/T_1)^{1/4}$ by (\ref{eq:cubic}). That is at most $50/40=1.25$ here. A separate trial without a tunnel measured 2.5\,Mbit/s directly, 2.5 with a split and CUBIC, and 94 with a split and BBR. \textbf{The gain comes from the sender and not from the split.}
+\item \emph{No loss, or somebody else sends over the lossy half.} Then $X=C$ already, or the lossy half still obeys Proposition~\ref{prop:lossbased}, and there is little to gain.
+\end{enumerate}
+
+\begin{table*}[tp]\phantomsection\label{accel}\captext{Table 16.}{TCP goodput in Mbit/s without and with the accelerator, medians of four paired rounds, next to the model. Round trip and loss on the customer's and the website's half: lossy link 40\,ms 1\% and 10\,ms 0\%, far gateway 150\,ms 0.1\% and 10\,ms 0\%, far website 20\,ms 0\% and 150\,ms 0.1\%, nearby 20\,ms and 10\,ms without loss. The ratio is the geometric mean of the paired ratios with its 95\% interval ($t_3=3.182$).}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrrr@{}}
+\toprule
+&\textbf{Sender on the}&\multicolumn{2}{c}{\textbf{Off}}&\multicolumn{2}{c}{\textbf{On}}&&\textbf{Rounds}\\
+\textbf{Path and direction}&\textbf{lossy half when on}&Measured&Model&Measured&Model&\textbf{Ratio}&\textbf{won}\\\midrule
+\input{matrix/accelerator}\end{tabular*}}\end{table*}
+
+\subsection*{Model against measurement}
+Table 16 tests the three cases. The two machines, the gateway, its kernel records and its firewall were the real ones, while delay and loss were simulated. Each rate was read after a two-second warm-up. All 160 transfers of the experiment succeeded.
+
+\emph{Where the gateway sends over the lossy half}, the accelerator won 12 of 12 paired rounds. Four rounds of one path cannot reach the 0.05 used for Table 15, because the smallest possible sign-test value is $2^{-3}=0.125$. Taken together the three paths give $2^{-11}\approx0.0005$, and each of the three intervals excludes one. On the lossy link both models are close: 2.7 predicted and 2.2 measured without the accelerator, at least 89.1 predicted and 90.6 measured with it.
+
+\emph{Where the customer or the website sends over the lossy half}, no interval excludes one, as case 3 predicts.
+
+The far paths depart from the model in two ways. Without the accelerator they were faster than predicted, 5.9 to 18.0 against about 3.2\,Mbit/s. CUBIC's cycle there lasts $K\approx3.4$\,s and the measurement five, so a run still shows the window it started with and is not in the steady state. With the accelerator they reached 67.4 and 70.8\,Mbit/s, below the bound of 89.9. The proposition leaves out limits on the window and the receiver's buffer, which matter more when a round trip holds almost 2\,MB. We did not establish the cause.
+
+Two costs were measured as well. A 256\,KiB file, median of 12, arrived in 164 instead of 209\,ms nearby and in 323 instead of 409\,ms on the lossy link, but took 1,025 instead of 989 and 1,108 instead of 1,052\,ms on the far paths. With one virtual CPU and no simulated delay, median throughput rose from 1,158 to 1,353\,Mbit/s for downloads and from 1,734 to 2,124 for uploads, faster in five of five rounds each.
+
+\begin{table*}[tp]\phantomsection\label{acceltests}\captext{Table 17.}{Test matrix of the accelerator. The first four rows run in continuous integration when the code they cover changes. The others are runs in the two-machine lab.}\smallskip
+{\tabstyle\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.22\linewidth}>{\raggedright\arraybackslash}p{.20\linewidth}Y>{\raggedright\arraybackslash}p{.20\linewidth}@{}}
+\toprule
+\textbf{Test}&\textbf{Environment}&\textbf{What it shows}&\textbf{Result}\\\midrule
+Relay unit tests&x86-64, Linux with BBR&The kernel reports BBR on both halves. Without BBR a connection is refused. Data, half closes, resets, stalls, memory pressure, withdrawn tunnels and failed system calls&310 of 310 lines reached\\
+Relay with memory checks&x86-64&The same tests with the address and undefined behaviour sanitizers&no finding\\
+Firewall rules and switch&x86-64, real PID 1, stub programs&Rules word for word. On by default, off by file, older package, rejected rules, forwarding restored, failed cleanup&173 of 173 lines, nine scenarios\\
+Kernel configuration&x86-64 configuration&BBR and four firewall and routing options must stay built in&present\\\midrule
+Safety&ARM64, two machines&Every byte intact, private addresses and other tunnels blocked, no capabilities, limits, fallback&all checks passed\\
+Speed&ARM64, two machines&Table 16 and small files&160 of 160 transfers\\
+One CPU&ARM64, two machines&Cost of ending TCP twice&$+17\%$ and $+22\%$\\
+\bottomrule\end{tabularx}}\end{table*}
+
+\subsection*{What this does not show}
+Real links lose packets in bursts and share their capacity. Independent loss suits BBR, so smaller gains should be expected. The first version of BBR, used here, can take more than its share from CUBIC traffic on the same link~\cite{hock}. Many active customers, phones, roaming and the lab experiments on x86-64 were not tried. A reached line is a line some test ran, which does not prove it right for every input. \note{FortisNet Node OS starts the accelerator with every exit gateway unless a file turns it off, once its signed gateway package includes it. The code, raw rows and scripts are in the \href{https://github.com/FortisNet/fortiswire/blob/main/docs/tcp-accelerator.md}{accelerator report}.}

@@ -117,6 +117,19 @@ Real managed gateway, kernel records, TUN devices and the exact Node OS rules. [
 
 Two faults were found and fixed on the way. A reset from the server discarded the answer it had just sent, which broke 4 of 5 fast uploads. And downloads that nobody read could hold the host's whole TCP memory budget: stuck connections are now ended after 5 seconds when memory is short, and a website may send at most 2 MiB ahead.
 
+## Unit tests
+
+[accelerator_relay.cpp](../vpn/tests/accelerator_relay.cpp) runs the real relay over loopback and provokes each failure. CI runs it on x86-64 with the kernel's BBR and checks that both halves use it, then again with the address and undefined behaviour checks.
+
+```sh
+make -C vpn accelerator-coverage   # fails unless every line of accelerator.hpp is reached
+make -C vpn accelerator-sanitize
+```
+
+Run them in the host's network namespace. `FW_REQUIRE_BBR=1` refuses a kernel without BBR. Reaching every line does not prove every input. Node OS tests its rules and the switch in the same way.
+
+The [research paper](../papers/FortisWire.pdf) derives why the usual sender cannot fill a lossy link and BBR can, and compares the prediction with these measurements.
+
 ## Session receive queue
 
 A record that arrives while the gateway process is busy waits in the socket's receive queue. The kernel's default holds 93 full-size records. At 300 Mbit/s that is about 4 ms. If the process is held up for longer, for instance because the virtual machine did not get CPU time, records that already reached the host are lost, and TCP slows down for each loss.
@@ -141,7 +154,7 @@ It only affects traffic **from** the customer. A larger queue would not be faste
 - BBR version 1, as in Linux 6.18. It can take more than its share from CUBIC traffic on the same link.
 - The customer's connection is accepted before the website has answered. An unreachable site shows up as a reset instead of a refusal or a timeout.
 - Up to seven of 1,200 connections were reset when the process closed its listener because it was full.
-- One tunnel at a time in the speed runs. Not tested: many active customers, real phones, roaming and failover with accelerated connections, a memory checker on the running relay, and x86-64.
+- One tunnel at a time in the speed runs. Not tested: many active customers, real phones, roaming and failover with accelerated connections, and the speed on x86-64.
 
 Before a wider trial: one qualification host, a real phone on a mobile network, off and on in turns.
 
