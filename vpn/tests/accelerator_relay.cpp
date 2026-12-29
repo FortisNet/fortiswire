@@ -648,6 +648,7 @@ int main() {
     std::puts("accelerator relay: run this in the host's network namespace, others have no tcp_mem");
     return 1;
   }
+  alarm(180);  // a relay that never stops must not hang the build
   int failed = 0;
   for (auto [name, test] : std::initializer_list<std::pair<const char*, void (*)()>>{
            {"copies both ways with BBR on both halves", copies_and_uses_bbr}, {"slow customer", slow_customer},

@@ -28,6 +28,7 @@ jobs:
       - name: Test Linux workers with disposable credentials
         run: make -C vpn -j2 check
       - name: Test every line of the TCP accelerator with the kernel's BBR
+        timeout-minutes: 6
         env:
           FW_REQUIRE_BBR: '1'
         run: |

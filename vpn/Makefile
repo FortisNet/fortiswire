@@ -26,10 +26,13 @@ $(OUT)/%: tests/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
 $(OUT)/%: bench/%.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+# Hardened variants of these calls have other names and would escape the wrapping.
+RELAY_FLAGS = -U_FORTIFY_SOURCE
 $(OUT)/accelerator_relay: LDLIBS += $(RELAY_WRAP)
+$(OUT)/accelerator_relay: override CXXFLAGS += $(RELAY_FLAGS)
 # Linux only. Fails unless the two tests run every line of the accelerator.
 .PHONY: accelerator-coverage accelerator-sanitize
-COVERAGE = -std=c++20 -O0 -g -pthread --coverage -fprofile-update=atomic
+COVERAGE = -std=c++20 -O0 -g $(RELAY_FLAGS) -pthread --coverage -fprofile-update=atomic
 accelerator-coverage: tests/accelerator.cpp tests/accelerator_relay.cpp $(HEADERS)
 	rm -rf $(OUT)/coverage && mkdir -p $(OUT)/coverage
 	$(CXX) $(CPPFLAGS) $(COVERAGE) tests/accelerator.cpp -lssl -lcrypto -o $(OUT)/coverage/accelerator
@@ -37,7 +40,7 @@ accelerator-coverage: tests/accelerator.cpp tests/accelerator_relay.cpp $(HEADER
 	sh tests/accelerator_coverage.sh $(OUT)/coverage
 # The relay test again, with the address and undefined behaviour checks.
 accelerator-sanitize: tests/accelerator_relay.cpp $(HEADERS) | $(OUT)
-	$(CXX) $(CPPFLAGS) -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+	$(CXX) $(CPPFLAGS) -std=c++20 -O1 -g $(RELAY_FLAGS) -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
 	  tests/accelerator_relay.cpp $(RELAY_WRAP) -lssl -lcrypto -o $(OUT)/accelerator_checked
 	$(OUT)/accelerator_checked
 ACCOUNT_PAGE ?= $(abspath ../../account-page)
