@@ -104,6 +104,9 @@ struct GatewaySlot {
       constexpr std::array<int,5> bounds{50,100,250,500,1000};
       ++events.durations[std::lower_bound(bounds.begin(),bounds.end(),ms)-bounds.begin()];
     }
+    // Only an admitted device gets the larger queue. Listeners and unfinished
+    // handshakes keep the default, so strangers cannot make the host hold more.
+    widen_receive(candidate->socket.fd());
     current = std::move(candidate);
     std::fprintf(stderr, "Private point active\n");
   }
@@ -366,6 +369,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
   if (const auto* once = std::getenv("FW_SINGLE_PASS")) single_pass = !std::strcmp(once, "yes");
   if (const auto* pressure = std::getenv("FW_SEND_PRESSURE")) pressure_gate = std::strcmp(pressure, "fail") != 0;
   if (const auto* df = std::getenv("FW_OUTER_DF")) outer_df = std::strcmp(df, "off") != 0;
+  if (const auto* queue = std::getenv("FW_RECEIVE_BUFFER"); queue && !std::strcmp(queue, "system")) session_receive_buffer = 0;
   // Experiment, off by default. Only a value of 2 to 4 turns it on.
   if (const auto* share = std::getenv("FW_AGGREGATE")) {
     const int wanted = std::atoi(share);

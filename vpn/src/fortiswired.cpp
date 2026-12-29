@@ -5,6 +5,7 @@
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
 #include "device_admission.hpp"
+#include "accelerator.hpp"
 #include "peer_sources.hpp"
 #include <linux/if_tun.h>
 #include <net/if.h>
@@ -247,6 +248,12 @@ int main(int argc, char** argv) {
     alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
 #endif
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--accelerate") {
+      std::signal(SIGTERM, stop);
+      std::signal(SIGINT, stop);
+      std::signal(SIGPIPE, SIG_IGN);
+      return vpn::accelerator::run(stopping);
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--authority-update") return registry::update_authority();
     if (argc == 2 && std::string_view(argv[1]) == "--leases") {
       const auto config = registry::config();
