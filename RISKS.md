@@ -31,3 +31,5 @@ The multi-queue supervisor creates independent associations in one VM. Worker lo
 [UDP segmentation](docs/benchmarks/udp-live/README.md) reserves about 110 KiB per enabled worker and raised mixed two-queue burst p99. NIC behavior and sustained loss remain untested.
 
 [Automatic mode](docs/benchmarks/adaptive/README.md) raised one-queue mixed burst p99 from 145.250 to 176.334 µs. GRO deactivation with queued traffic broke delivery in a transition test. Keep it enabled until teardown. Drained group replacement cannot establish continuous availability or atomic cutover.
+
+The [TCP accelerator](docs/tcp-accelerator.md) adds a process that handles customers' TCP payload on the host. Its traffic skips the forward policy and depends on separate rules for its user. BBR version 1 can take more than its share from CUBIC traffic. Roaming, failover, many active customers and x86-64 remain untested with it.

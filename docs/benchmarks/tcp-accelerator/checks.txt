@@ -1,0 +1,30 @@
+identity: Uid: 65532 65532 65532 65532 CapPrm: 0000000000000000 CapEff: 0000000000000000 NoNewPrivs: 1 
+open 443: ok after 1 ms diverted=1
+open 80: ok after 1 ms diverted=2
+echo 8 MiB: intact 8388608 of 8388608 bytes
+echo 4 MiB at 1% loss: intact 4194304 of 4194304 bytes
+unreachable site: Connection reset by peer after 1 ms
+refused port: Connection reset by peer after 0 ms
+server answers and resets during an upload:       8 answered 
+port 8080: blocked
+private site 10.9.2.9: blocked
+gateway itself: blocked diverted_since=0
+other address in tunnel: blocked
+local process on listener: silent
+its user to a private address: blocked, root: ok after 0 ms
+150 connections, limit 128: held 150 of 150 over_limit=22
+descriptors after close: 7
+held flows descriptors: 87
+after tunnel withdrawal descriptors: 7
+next customer: ok after 1 ms
+without the process: ok after 1 ms echo: intact 1048576 of 1048576 bytes
+restarted: ok after 2 ms
+idle: tcp_pages=0 rss_kB=3520 descriptors=7 tcp_mem=23154 30875 46308
+100 downloads nobody reads, 4 s: tcp_pages=15109 rss_kB=7572 descriptors=183
+the same, 9 s: tcp_pages=479 rss_kB=3528 descriptors=7
+another customer meanwhile: ok after 0 ms
+1200 connections, process limit 1024: 1193 usable, tcp_pages=223 rss_kB=3748 descriptors=2057
+while full: ok after 1 ms diverted=0
+after it drained: ok after 2 ms diverted=1 tcp_pages=223 rss_kB=3528 descriptors=7
+own traffic dropped: 		meta skuid 65532 counter packets 4 bytes 232 drop
+LAB-KERNEL-CLEAN

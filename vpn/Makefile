@@ -6,7 +6,7 @@ HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.h
 TESTS = segmented unit single_pass scheduler compact aggregate receiver renew worker transport mobile stream stress
 TESTS += peer_sources exit_policy agent_dns capacity
 ifeq ($(shell uname -s),Linux)
-TESTS += roaming handover
+TESTS += roaming handover accelerator
 endif
 BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch queues segments
 .PHONY: all check fuzz benchmarks
