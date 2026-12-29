@@ -4,7 +4,7 @@ Two changes to the managed gateway, December 2026. Both concern packets that get
 
 | Change | Default | Where |
 |---|---|---|
-| TCP accelerator: the gateway ends web connections itself and uses BBR | **off** | `fortiswired --accelerate`, [accelerator.hpp](../vpn/include/accelerator.hpp), firewall rules in Node OS |
+| TCP accelerator: the gateway ends web connections itself and uses BBR | **on** in Node OS, `/etc/fortis/fortiswire.accelerator-off` turns it off | `fortiswired --accelerate`, [accelerator.hpp](../vpn/include/accelerator.hpp), firewall rules in Node OS |
 | Larger receive queue for an admitted session, 1 MiB instead of 208 KiB | **on**, `FW_RECEIVE_BUFFER=system` turns it off | [gateway_association.hpp](../vpn/include/gateway_association.hpp) |
 
 Nothing here has run with real customers or on a public network. All results come from two virtual machines on one computer, with simulated delay and loss.
@@ -145,9 +145,9 @@ It only affects traffic **from** the customer. A larger queue would not be faste
 
 Before a wider trial: one qualification host, a real phone on a mobile network, off and on in turns.
 
-## Turn it on
+## Turn it on or off
 
-See [the Node OS guide](https://github.com/FortisNet/node-os/blob/main/docs/fortiswire-managed-gateway.md#tcp-accelerator). It needs a gateway package built from this version, and a kernel with BBR, `nft_tproxy`, `nft_socket` and `nft_connlimit`. The Node OS x86-64 kernel has them.
+Node OS starts it with every exit gateway unless `/etc/fortis/fortiswire.accelerator-off` exists. See [the Node OS guide](https://github.com/FortisNet/node-os/blob/main/docs/fortiswire-managed-gateway.md#tcp-accelerator). It needs a gateway package built from this version, and a kernel with BBR, `nft_tproxy`, `nft_socket` and `nft_connlimit`. The Node OS x86-64 kernel has them.
 
 ## Repeat the tests
 
