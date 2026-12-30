@@ -171,3 +171,15 @@ and draining below the number of live clients.
 FW_EXPANDED_TEST=1 FW_FAILOVER_TEST=1 sh tools/qualify-mixed.sh
 FW_LONDON_PIN_MIGRATION=1 FW_EXPANDED_TEST=1 FW_FAILOVER_TEST=1 sh tools/qualify-mixed.sh
 ```
+
+### Existing eight-slot gateways
+
+Before upgrading an existing eight-slot installation, drain it and write
+exactly `8` followed by a newline to the root-owned registry file
+`dedicated-slots.v1`. Check the listener and lease receiver see the same
+file and restart both before resuming. Never edit this profile while serving
+clients. With 32 slots, slots 1–8 stay dedicated even when empty, slots 9–31
+serve apps and slot 32 monitors health. Confirm a fresh coordinated grant
+and a reported app budget of 23. Keep the file when rolling back to the
+eight-slot migration build. Ordinary installations omit this file and
+retain the compiled default. Invalid nonempty values stop startup.

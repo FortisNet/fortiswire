@@ -95,7 +95,17 @@ int main() {
     require(!registry::product_continues(now+90,id) && registry::product_continues(now+90,other),
             "replacement list withdraws immediately");
     require(!registry::parse_leases(header+"D2 \n").accepts(id),"empty pool");
-    constexpr auto dedicated = registry::dedicated_slots;
+    const auto dedicated = registry::reserved_profile("");
+    registry::dedicated_slots = registry::reserved_profile("8\n");
+    require(registry::app_budget("") == 23 && registry::app_budget("24 0 1\n") == 15,
+            "keep London dedicated routes out of app budget");
+    for (auto invalid : {"0\n", "3\n", "8", "9\n", "8\n8\n"}) {
+      bool rejected = false;
+      try { (void)registry::reserved_profile(invalid); }
+      catch (const std::runtime_error&) { rejected = true; }
+      require(rejected, "invalid reservation accepted");
+    }
+    registry::dedicated_slots = dedicated;
     require(registry::app_budget("")==31-dedicated &&
             registry::app_budget("24 0 1\n")==23-dedicated &&
             registry::app_budget("4 0 2\n")==0 &&

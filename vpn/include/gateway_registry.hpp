@@ -151,6 +151,7 @@ std::vector<std::string> config() {
   }
   product_pool = !access_key.empty() && !read_file("product-ca.pem",true).empty();
   // Root-owned opt-in. Existing 32-listener profiles remain unchanged.
+  dedicated_slots = reserved_profile(read_file("dedicated-slots.v1",true));
   const auto channels = read_file("app-channels.v1",true);
   if (!channels.empty()) {
     unsigned n{};
