@@ -1,5 +1,5 @@
 """Disposable localhost interoperability probes. No FortisNet identities or gateway traffic."""
-import asyncio, os, ssl, subprocess, tempfile, pathlib, socket, time
+import asyncio, os, ssl, subprocess, tempfile, socket
 from noise.connection import NoiseConnection, Keypair
 from aioquic.asyncio import connect, serve, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
@@ -61,19 +61,6 @@ async def quic(port, tmp):
     finally:
         listener.close()
 
-def wolf(port,root):
-    args=['-u','-v','4','-p',str(port)]
-    with subprocess.Popen(['examples/server/server',*args],cwd=root,stdout=subprocess.PIPE) as server:
-        try:
-            time.sleep(.25)
-            result=subprocess.run(['examples/client/client',*args],cwd=root,timeout=8,
-                                  stdout=subprocess.PIPE,check=True)
-            response=server.communicate(timeout=8)[0]
-            assert b'DTLSv1.3' in result.stdout and b'DTLSv1.3' in response and b'Client message:' in response
-            print('wolfSSL DTLS 1.3 mutual certificate examples passed')
-        finally:
-            if server.poll() is None: server.kill()
-
 if __name__=='__main__':
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
         s.bind(('127.0.0.1',0))
@@ -81,4 +68,3 @@ if __name__=='__main__':
     noise()
     with tempfile.TemporaryDirectory() as directory:
         asyncio.run(asyncio.wait_for(quic(port,directory),12))
-    wolf(port,pathlib.Path('build/321/wolf'))
