@@ -33,3 +33,13 @@ cmp "$stage/upstream.h" image/kernel/fortiswire/upstream.h
 ```
 
 The importer reads the committed update routine, common one-shot functions and licence directly from Git. Keep its pin in sync with the Node OS runtime library and the standalone worker. SIMD instructions are confined to crypto.c with explicit kernel FPU ownership at its call sites.
+
+### Stage 3.22 receive window
+
+The default managed AEGIS receiver keeps the most recent 8,192 record
+numbers per direction. This is a receive-side ordering tolerance, independent
+of the account's channel limit and the per-key record ceiling. The Linux and
+user-space implementations each use 1,552 bytes per window on the tested
+64-bit build. Run vpn/tests/stage321.sh to check the shipped setting against
+the reference model and compare the explicit test widths. Existing running
+kernels keep their original setting until an updated image boots.
