@@ -13,7 +13,7 @@ int fw_open(unsigned char *out, const unsigned char *in, unsigned int len,
 /* Single-owner receive state. The caller checks seq < LIMIT first and
  * commits only authenticated records. Tags lazily invalidate stale words. */
 #ifndef FW_REPLAY_CANDIDATE
-#define FW_REPLAY_CANDIDATE 64
+#define FW_REPLAY_CANDIDATE 8192
 #endif
 #if FW_REPLAY_CANDIDATE < 64 || FW_REPLAY_CANDIDATE > 8192 || FW_REPLAY_CANDIDATE % 64
 #error "Invalid replay window"

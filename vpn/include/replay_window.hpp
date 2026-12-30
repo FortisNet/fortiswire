@@ -37,6 +37,6 @@ template<unsigned Width> class ReplayWindow {
 #ifdef FW_REPLAY_CANDIDATE
 inline constexpr unsigned replay_width = FW_REPLAY_CANDIDATE;
 #else
-inline constexpr unsigned replay_width = 64;
+inline constexpr unsigned replay_width = 8192;
 #endif
 }

@@ -14,6 +14,9 @@ compile() {
 }
 compile "$src/tests/transport_metrics.cpp" -o metrics
 ./metrics
+# Exercise the actual shipped defaults as well as explicit benchmark widths.
+compile "$src/tests/replay_window.cpp" -o replay
+./replay | grep "^width=8192 "
 for width in 64 1024 4096 8192; do
   compile -DFW_REPLAY_CANDIDATE="$width" "$src/tests/replay_window.cpp" -o replay
   ./replay
