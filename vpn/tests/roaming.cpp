@@ -61,17 +61,27 @@ int main() {
   }
   require(server.ready() && endpoint.ready() && server.authorized_peer(PeerCertificate("client.pem")) &&
           endpoint.authorized_peer(PeerCertificate("server.pem")),"cookie to authenticated session");
-  std::array<unsigned char,16384> scratch{};
-  const std::array<unsigned char,8> control{2,1,1,0,0,0,0,1};
-  for (auto* from:{&endpoint,&server}) {
-    auto* to=from==&endpoint?&server:&endpoint;
-    require(from->write(control),"roaming control write");
-    bool delivered=false;
-    for (int tries=0;tries<100 && !delivered;++tries) {
-      delivered=std::ranges::equal(to->read(scratch),control);
-      if (!delivered) usleep(1000);
+  // Small control frames succeeded even when the accepted endpoint's
+  // plaintext limit was only 206 bytes. Send through the listener path
+  // in both directions, including a framed 1280-byte inner packet.
+  require(server.capacity() == max_plain && endpoint.capacity() == max_plain,
+          "roaming endpoint record capacity");
+  std::array<unsigned char, 16384> scratch{};
+  std::array<unsigned char, max_plain> packet{};
+  for (size_t i = 0; i < packet.size(); ++i) packet[i] = static_cast<unsigned char>(i);
+  for (size_t size : std::array<size_t, 5>{8, 207, 1280 + single_header, max_plain, 8}) {
+    packet[0] = size == 8 ? 2 : 1;
+    const auto data = Bytes(packet).first(size);
+    for (auto* from : {&endpoint, &server}) {
+      auto* to = from == &endpoint ? &server : &endpoint;
+      require(from->write(data), "roaming record write");
+      bool delivered = false;
+      for (int tries = 0; tries < 100 && !delivered; ++tries) {
+        delivered = std::ranges::equal(to->read(scratch), data);
+        if (!delivered) usleep(1000);
+      }
+      require(delivered, "roaming record delivery");
     }
-    require(delivered,"roaming control delivery");
   }
 #endif
   std::puts("DTLS cookies bound to address, port and slot, one datagram per dispatch");

@@ -189,7 +189,11 @@ class Endpoint {
     require(ssl && getpeername(socket.fd(), reinterpret_cast<sockaddr*>(&addr), &len) == 0, "peer");
 #ifdef FW_NATIVE_DTLS13
     if (server && credentials.managed() && from_listener_) {
-      require(SSL_set1_host(ssl,"client.test")==1,"managed peer name");
+      // Accepted DTLS 1.3 peers skip the ordinary socket setup below.
+      // Apply the same outer MTU before finishing the handshake. Otherwise
+      // the listener default can admit controls but reject IP-sized writes.
+      require(DTLS_set_link_mtu(ssl, 1500) > 0 &&
+              SSL_set1_host(ssl, "client.test") == 1, "managed peer binding");
       return;
     }
 #endif
