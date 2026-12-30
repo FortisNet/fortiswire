@@ -1,13 +1,18 @@
 // Included inside registry. Only the root forced command can replace the
 // verified snapshot. Workers never receive a signing key or query billing.
-// The London migration build must leave every enrolled certificate on its
-// original route. Compile the same boundary into the listener and --leases
-// so changing a file while the listener is running cannot overstate capacity.
+// Both --leases and the listener read the same root-owned profile on
+// startup. Never infer availability from empty pins during a migration.
 #ifdef FW_LONDON_PIN_MIGRATION
-constexpr unsigned dedicated_slots = 8;
+constexpr unsigned default_reserved = 8;
 #else
-constexpr unsigned dedicated_slots = 3;
+constexpr unsigned default_reserved = 3;
 #endif
+unsigned reserved_profile(std::string_view value) {
+  if (value.empty()) return default_reserved;
+  require(value == "8\n", "invalid dedicated slot profile");
+  return 8;
+}
+unsigned dedicated_slots = default_reserved;
 unsigned app_channels = 32;
 constexpr unsigned app_end = 31; // zero-based exclusive end, slot 32 monitors
 #include "grant_pages.hpp"
