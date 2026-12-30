@@ -1,0 +1,59 @@
+\onecolumn
+\pdfbookmark[1]{Managed gateways and DTLS 1.3}{managed}
+\section*{Managed gateways and DTLS 1.3}\label{managed}
+\lead{The managed IPv4 and dual-stack clients and gateways in \href{https://github.com/FortisNet/fortiswire/tree/55a4dd1}{revision 55a4dd1} require DTLS 1.3. OpenSSL 4.1.1 handles the handshake in userspace. The earlier Linux experiments used DTLS 1.2. Their results still describe the builds that produced them.}
+
+\subsection*{From a connection request to the first packet}
+{\tabstyle\begin{tabularx}{\linewidth}{@{}p{30mm}Y Y@{}}
+\toprule
+\textbf{Step}&\textbf{What the peers do}&\textbf{What the step establishes}\\\midrule
+1. Reachability & The roaming listener sends a cookie challenge. A reply must match the source address, port, slot and time period. & A returning client can receive datagrams at that address. It still needs to authenticate.\\
+2. Authentication & Both peers check certificates and the selected application profile. A peer offering only DTLS 1.2 cannot connect. & The handshake establishes a fresh session for the agreed profile. The gateway separately checks access rights.\\
+3. Record setup & When both peers select the private AEGIS profile, a TLS exporter supplies key and nonce material for each direction. & The peers can process protected records. The existing record format and kernel driver are unchanged.\\
+\bottomrule\end{tabularx}}
+\captext{Table 18.}{Checks on the managed connection path. An address check alone cannot grant a VPN lease.}
+
+\subsection*{Which rules changed?}
+The handshake follows \href{https://www.rfc-editor.org/rfc/rfc9147.html}{RFC 9147}. The exporter uses the TLS 1.3 key schedule in \href{https://www.rfc-editor.org/rfc/rfc8446.html#section-7.5}{RFC 8446, Sec.~7.5}. The Extended Master Secret check and the older exporter described in the algorithm audit apply to the DTLS 1.2 experiments. The managed peers disable resumption and perform a fresh handshake for a replacement session. The private use of AEGIS remains a separate design choice.
+
+For example, a sender at 500,000 records per second reaches the $2^{20}$ directional limit in about 2.10 seconds. The sender must prepare a replacement before that point. The default replay window still covers 64 records. The 8,192-record build is experimental. At the same rate those widths correspond to roughly 0.128 and 16.384 milliseconds of consecutive arrivals. The receiver counts sequence positions, so elapsed time alone never determines acceptance.
+
+\subsection*{Local comparison of two DTLS 1.3 implementations}
+{\tabstyle\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+\textbf{Measure} & \textbf{OpenSSL 4.1.1} & \textbf{Reference library}\\\midrule
+Median time to complete the handshake & 1.894 ms & 7.909 ms\\
+Longest handshake observed & 37.966 ms & 31.261 ms\\
+Median combined DTLS application payload rate & 2,338 Mb/s & 516 Mb/s\\
+Verified application messages & 240,000 & 240,000\\
+\bottomrule\end{tabularx}}
+\captext{Table 19.}{Each implementation completed 24 fresh connections over local UDP under Linux x86-64 emulation on Apple Silicon. Both used mutual authentication, P-256 certificates and AES-256-GCM.}
+
+\par\medskip
+\noindent\begin{tikzpicture}[x=.64cm,y=.067cm,font=\footnotesize]
+\foreach \v in {0,10,20,30,40}{
+  \draw[black!16] (.5,\v)--(24.5,\v);
+  \node[anchor=east] at (.5,\v) {\v};
+}
+\draw[dashed,black!45] (12.5,0)--(12.5,40);
+\foreach \i in {1,4,8,12,13,16,20,24}{\node[anchor=north] at (\i,0) {\i};}
+\node[anchor=west] at (.5,45) {Handshake time (ms)};
+\node[teal,anchor=east] at (17,45) {\textbullet\ OpenSSL 4.1.1};
+\node[amber,anchor=east] at (24.5,45) {\rule{4pt}{4pt}\ Reference};
+\foreach \v [count=\i] in {37.966,2.105,2.073,1.942,1.959,2.099,1.882,1.874,2.039,1.837,1.825,1.909,35.517,1.906,1.869,1.841,1.777,1.782,1.717,1.751,1.736,2.053,2.027,1.756}
+  \fill[teal] (\i,\v) circle[radius=2.1pt];
+\foreach \v [count=\i] in {31.261,7.870,7.850,7.859,7.513,7.378,7.605,8.729,8.190,8.143,8.017,7.816,31.131,8.050,8.284,8.120,7.908,7.907,7.910,7.940,7.809,7.887,7.802,7.971}
+  \fill[amber] (\i,\v) ++(-2pt,-2pt) rectangle ++(4pt,4pt);
+\end{tikzpicture}
+\captext{Figure 8.}{Handshake time by connection number within each implementation. The first connection in each batch (1 and 13) took longest for both libraries. The timings alone do not identify the cause.}
+
+Each connection alternated 5,000 messages of 1,000 bytes in each direction. The handshake clock included worker creation and excluded context setup. Two batches of twelve per library ran in reverse order on the second pass. OpenSSL selected P-256 for key agreement. The comparison used wolfSSL 5.9.6 with its default group policy as a temporary reference. Compiler settings and hardware acceleration could differ.
+
+\medskip
+\noindent{\setlength{\fboxsep}{8pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\raggedright
+\textbf{How to read the result.} OpenSSL had the shorter median handshake and the longest individual delay. The payload test exercised ordinary DTLS records. It cannot predict the speed of the separate AEGIS forwarding path or establish reliability on phones and gateways. Sustained tests on physical hardware should include loss, roaming and repeated session replacement.}}}
+
+\medskip
+\noindent\href{https://github.com/FortisNet/fortiswire/tree/55a4dd1/docs/benchmarks/native-dtls13}{Measurements and test procedure}
+\enspace$\cdot$\enspace\href{https://github.com/FortisNet/fortiswire/blob/55a4dd1/vpn/bench/native_dtls.cpp}{Benchmark source}
+\enspace$\cdot$\enspace\href{https://github.com/FortisNet/fortiswire/blob/55a4dd1/vpn/tests/native13.cpp}{Managed transport tests}
