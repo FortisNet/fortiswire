@@ -1,0 +1,9 @@
+32 0 26
+seconds=2.000 direction=up size=1400 records=2000 Mbps=11.200 switches=0 pending=0 renew_ms_p50=-1.000 p95=-1.000 p99=-1.000 worst_gap_ms=7.901 min_remaining=1046577 cpu_s=0.117 window=8192
+32 0 26
+seconds=65.000 direction=up size=1400 records=1559999 Mbps=268.799 switches=1 pending=0 renew_ms_p50=6.527 p95=6.527 p99=6.527 worst_gap_ms=32.035 min_remaining=71856 cpu_s=13.769 window=8192
+32 0 26
+seconds=65.000 direction=down size=1400 records=1559998 Mbps=268.799 switches=1 pending=0 renew_ms_p50=10.593 p95=10.593 p99=10.593 worst_gap_ms=21.530 min_remaining=71764 cpu_s=13.691 window=8192
+32 0 26
+seconds=65.000 direction=both size=1400 records=1559998 Mbps=268.799 switches=0 pending=0 renew_ms_p50=-1.000 p95=-1.000 p99=-1.000 worst_gap_ms=68.055 min_remaining=268577 cpu_s=13.856 window=8192
+32 0 26

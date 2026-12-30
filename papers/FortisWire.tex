@@ -71,7 +71,7 @@ Both implementations of \href{https://vpn.fortisnet.io}{FortisWire}~\cite{fortis
 
 Both paths also used less CPU. The app used 20.2 percent fewer busy cores than WireGuard and the kernel used \textbf{37.6 percent} fewer. WireGuard had the smallest drop in available guest memory.
 
-FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, \href{https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html}{AEGIS-128L}~\cite{aegis} when eligible peers negotiate it.
+FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, \href{https://www.rfc-editor.org/rfc/rfc10032.html}{AEGIS-128L}~\cite{aegis} when eligible peers negotiate it.
 
 In separate LinuxKit burst tests, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
 
@@ -576,7 +576,7 @@ The research quotations in Sections 21 and 22 refer to the linked editions in th
 \bibitem{alpn} S. Friedl et al. \href{https://www.rfc-editor.org/rfc/rfc7301}{Transport Layer Security (TLS) Application-Layer Protocol Negotiation Extension}. RFC 7301, 2014.
 \bibitem{gcm} E. Rescorla. \href{https://www.rfc-editor.org/rfc/rfc5289}{TLS Elliptic Curve Cipher Suites with SHA-256/384 and AES Galois Counter Mode (GCM)}. RFC 5289, 2008.
 \bibitem{chacha} A. Langley et al. \href{https://www.rfc-editor.org/rfc/rfc7905}{ChaCha20-Poly1305 Cipher Suites for TLS}. RFC 7905, 2016. See also Y. Nir and A. Langley, \href{https://www.rfc-editor.org/rfc/rfc8439}{ChaCha20 and Poly1305 for IETF Protocols}, RFC 8439, 2018.
-\bibitem{aegis} F. Denis and S. Lucas. \href{https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html}{The AEGIS Family of Authenticated Encryption Algorithms}. Internet-Draft, revision 15, sections 3 and A.2.2. Work in progress.
+\bibitem{aegis} F. Denis and S. Lucas. \href{https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html}{The AEGIS Family of Authenticated Encryption Algorithms}. Draft 15 (quoted revision). Published as \href{https://www.rfc-editor.org/rfc/rfc10032.html}{RFC 10032}, Informational, September 2026.
 
 \bibitem{export} E. Rescorla. \href{https://www.rfc-editor.org/rfc/rfc5705}{Keying Material Exporters for Transport Layer Security (TLS)}. RFC 5705, 2010.
 \bibitem{ems} K. Bhargavan et al. \href{https://www.rfc-editor.org/rfc/rfc7627}{TLS Session Hash and Extended Master Secret Extension}. RFC 7627, 2015.

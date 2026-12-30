@@ -113,8 +113,10 @@ struct Association {
       if (product) spki = ep.authenticated_spki();
       else require(ep.authorized_peer(pin), "peer pin");
 #ifdef FW_KERNEL_GATEWAY
-      if (ep.data_suite() == experimental::data_cipher)
+      if (ep.data_suite() == experimental::data_cipher) {
         require(ep.bind_gateway(factory, gateway_batching), "gateway key installation");
+        ++transport_metrics.offloads;
+      }
 #endif
       // The kernel session owns this socket from here on and inherits the setting.
       allow_outer_fragmentation(socket.fd(), !outer_df);

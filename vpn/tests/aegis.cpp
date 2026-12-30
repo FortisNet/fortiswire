@@ -132,8 +132,12 @@ int main() {
   require(pair.client.step() && pair.server.step() && pair.client.writes_left() == remaining,
           "repeated admission preserves counters");
   deliver(first, false);
+  auto boundary = capture(pair, payload);
+  for (unsigned i=1; i<vpn::lab::replay_width; ++i) deliver(capture(pair, payload), true);
+  deliver(boundary, true);
+  deliver(boundary, false);
   auto delayed = capture(pair, payload);
-  for (int i=0; i<64; ++i) deliver(capture(pair, payload), true);
+  for (unsigned i=0; i<vpn::lab::replay_width; ++i) deliver(capture(pair, payload), true);
   deliver(delayed, false);
   require(send(pair.link.b.fd(), first.data(), first.size(), 0) == ssize_t(first.size()) &&
           pair.link.a.readable(500) && pair.client.read(scratch).empty(), "direction isolation");

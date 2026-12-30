@@ -1,0 +1,5 @@
+32 0 26
+seconds=2.000 direction=up size=1400 records=2000 Mbps=11.199 switches=0 pending=0 renew_ms_p50=-1.000 p95=-1.000 p99=-1.000 worst_gap_ms=15.892 min_remaining=1046577 cpu_s=0.105 window=8192
+32 0 26
+seconds=145.000 direction=up size=512 records=4349997 Mbps=122.880 switches=4 pending=0 renew_ms_p50=8.526 p95=31.369 p99=31.369 worst_gap_ms=64.990 min_remaining=89323 cpu_s=31.586 window=8192
+32 0 26

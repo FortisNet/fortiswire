@@ -1,0 +1,1 @@
+seconds=95.000 direction=up size=1400 records=52153311 Mbps=6148.601 switches=99 pending=0 renew_ms_p50=1.998 p95=2.199 p99=3.236 worst_gap_ms=3.043 min_remaining=523131 cpu_s=95.037 window=8192

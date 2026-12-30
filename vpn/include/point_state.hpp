@@ -108,7 +108,11 @@ class RenewalReserve {
   uint32_t update(Instant now, uint32_t used) {
     using namespace std::chrono_literals;
     if (headroom_ == 0ms) return PointState::minimum_reserve;
-    if (now - mark_ >= 1s) {
+    // At very high rates a full second could consume an entire key.
+    // Sample early on a burst, with a minimum interval to avoid noisy
+    // estimates. This changes only the request time, never the hard cap.
+    if (now - mark_ >= 1s ||
+        (now - mark_ >= 100ms && used >= used_ + PointState::minimum_reserve)) {
       const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - mark_).count();
       previous_ = rate_;
       rate_ = uint32_t(uint64_t(used > used_ ? used - used_ : 0) * 1000 / uint64_t(elapsed));

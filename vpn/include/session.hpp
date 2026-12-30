@@ -12,6 +12,7 @@
 #include "fortiswire.hpp"
 #include "record.hpp"
 #include "path_counters.hpp"
+#include "transport_metrics.hpp"
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <chrono>
@@ -272,8 +273,11 @@ class Endpoint {
     for (unsigned i = 0; i < b.done; ++i) {
       const auto outcome = b.record[i].outcome;
       if (outcome == Batch::delivered) {
+        ++transport_metrics.sent;
+        transport_metrics.tx_bytes += b.record[i].length;
         FW_COUNTERS(++path_counters.records_sent; path_counters.records_sent_bytes += b.record[i].length);
       } else if (outcome == Batch::dropped) {
+        ++transport_metrics.dropped;
         FW_COUNT(send_dropped, 1);
       } else {
         FW_COUNT(send_failed, 1);
@@ -294,6 +298,10 @@ class Endpoint {
     FW_COUNT(receive_calls, 1);
     for (unsigned i = 0; i < b.done; ++i) {
       const auto outcome = b.record[i].outcome;
+      if (outcome == Batch::delivered) {
+        ++transport_metrics.received;
+        transport_metrics.rx_bytes += b.record[i].length;
+      } else if (outcome != Batch::empty) ++transport_metrics.rejected;
       if (outcome == Batch::empty) FW_COUNT(receive_empty, 1);
       else if (outcome != Batch::delivered) FW_COUNT(receive_rejected, 1);
       else if (b.data[i][0] == 2) FW_COUNT(controls_received, 1);
@@ -372,6 +380,12 @@ class Endpoint {
   bool write(Bytes plain) { return send(plain) != Sent::failed; }
   Sent send(Bytes plain) {
     const auto outcome = send_record(plain);
+#ifdef FW_KERNEL_GATEWAY
+    if (outcome == Sent::delivered) {
+      ++transport_metrics.sent;
+      transport_metrics.tx_bytes += plain.size();
+    } else if (outcome == Sent::dropped) ++transport_metrics.dropped;
+#endif
     if (outcome == Sent::failed) FW_COUNT(send_failed, 1);
     else if (outcome == Sent::dropped) FW_COUNT(send_dropped, 1);
     else if (plain.front() == 2) FW_COUNT(controls_sent, 1);
@@ -414,6 +428,12 @@ class Endpoint {
   // Read a full TLS plaintext to reject oversize input instead of accepting a truncated prefix.
   Bytes read(std::span<Byte, 16384> scratch) {
     const auto data = read_record(scratch);
+#ifdef FW_KERNEL_GATEWAY
+    if (!data.empty()) {
+      ++transport_metrics.received;
+      transport_metrics.rx_bytes += data.size();
+    } else if (!idle_) ++transport_metrics.rejected;
+#endif
     FW_COUNT(receive_calls, 1);
     if (data.empty()) {
       if (idle_) FW_COUNT(receive_empty, 1);

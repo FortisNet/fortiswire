@@ -16,6 +16,8 @@
 #include "fortiswire.hpp"
 #include "loopback.hpp"
 #include "record.hpp"
+#include "replay_window.hpp"
+#include "transport_metrics.hpp"
 #include "path_counters.hpp"
 #include <aegis.h>
 #ifdef FW_KERNEL_GATEWAY
@@ -129,8 +131,9 @@ class Records {
   struct Material { Direction client, server; } keys_{};
   static_assert(sizeof(Material) == 64);
   Direction *tx_ = nullptr, *rx_ = nullptr;
-  uint32_t next_ = 0, highest_ = 0;
-  uint64_t seen_ = 0;
+  uint32_t next_ = 0;
+  ReplayWindow<replay_width> window_;
+  bool seen_ = false;
   bool idle_ = false;
   bool tolerant_ = false;  // userspace owner only: a refused send is a lost record, not the end
 #ifdef __linux__
@@ -210,7 +213,7 @@ class Records {
     idle_ = b.done && b.record[b.done - 1].outcome == GatewayBatch::empty;
     for (unsigned i = 0; i < b.done; ++i)
       if (b.record[i].outcome == GatewayBatch::delivered) {
-        seen_ = 1;
+        seen_ = true;
         if (!received_packet_ && b.data[i][0] == 1) {
           received_packet_ = true;
           std::fprintf(stderr, "FortisWire kernel received IP record\n");
@@ -266,7 +269,7 @@ class Records {
   void tolerate_pressure(bool yes) { tolerant_ = yes; }
   // Sequences the peer has provably spent. Exact up to trailing loss. With
   // the kernel as record owner this stays at one and callers count instead.
-  uint32_t peer_sequences() const { return seen_ ? highest_ + 1 : 0; }
+  uint32_t peer_sequences() const { return seen_ ? std::max(1u, window_.spent()) : 0; }
   // True when the last read found nothing queued, as opposed to a rejected record.
   bool idle() const { return idle_; }
   bool start(SSL* ssl, fortiswire::Profile profile) {
@@ -454,7 +457,7 @@ class Records {
       // for the path. It carries no record and does not end the session.
       if (n < 0 && (errno == EBADMSG || errno == EAGAIN || errno == EINTR || errno == EMSGSIZE)) return {};
       require(n > 0 && size_t(n) <= max_plain, "kernel receive");
-      seen_ = 1;
+      seen_ = true;
       if (!received_packet_ && out.front() == 1) {
         received_packet_ = true;
         std::fprintf(stderr, "FortisWire kernel received IP record\n");
@@ -508,9 +511,14 @@ class Records {
     std::memcpy(&seq, wire.data()+1, 4);
     seq = ntohl(seq);
     if (seq >= limit) return {};
-    if (seq <= highest_) {
-      const auto age = highest_ - seq;
-      if (age >= 64 || (seen_ & (uint64_t{1} << age))) return {};
+    const auto decision = window_.check(seq);
+    if (decision != ReplayDecision::accept) {
+#ifdef FW_KERNEL_GATEWAY
+      // These are pre-authentication filter hits, never proof of an attack.
+      if (decision == ReplayDecision::duplicate) ++transport_metrics.duplicate;
+      else ++transport_metrics.stale;
+#endif
+      return {};
     }
     nonce(*rx_, wire.data());
     const auto length = size_t(n) - header - tag;
@@ -521,12 +529,11 @@ class Records {
       return {};
     }
     // Advance only on authenticated records, including after a large gap.
-    if (seq > highest_) {
-      const auto gap = seq - highest_;
-      seen_ = gap >= 64 ? 0 : seen_ << gap;
-      highest_ = seq;
-    }
-    seen_ |= uint64_t{1} << (highest_ - seq);
+#ifdef FW_KERNEL_GATEWAY
+    if (window_.spent() > seq) transport_metrics.depth(window_.spent()-1-seq);
+#endif
+    window_.commit(seq);
+    seen_ = true;
     return out.first(length);
   }
 };
