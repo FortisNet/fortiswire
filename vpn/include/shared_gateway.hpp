@@ -133,8 +133,12 @@ struct GatewaySlot {
     }
   }
 
-  void retire() {
+  void retire(const char* reason = "shutdown") {
     if (current) {
+      // Monitor sessions are excluded from customer metrics. Keep their
+      // termination reason local, without logging identities or traffic.
+      if (current->local_slot == 32)
+        std::fprintf(stderr, "Monitor session ended (%s)\n", reason);
       try { current->control(Time::now(), true); } catch (const std::exception&) {}
       if (current->product) product_owners[current->local_slot-1].clear();
       if (current->local_slot!=32) ++events.retired;
@@ -173,7 +177,7 @@ struct GatewaySlot {
            Scratch& buf, bool finish, bool immediate = false) {
     if (!enabled) {
       candidate.reset();
-      retire();
+      retire("disabled");
       if (f[0].revents & POLLIN) {
         unsigned char discard{};
         recv(d.udp->fd(), &discard, 1, 0);
@@ -194,7 +198,15 @@ struct GatewaySlot {
           if (std::string_view(error.what())=="peer closed") ++events.closed;
           else ++events.io_failures;
         }
-        retire();
+        // Only fixed diagnostics from the transport may reach this log.
+        constexpr std::string_view known[] = {
+            "adapter lost", "UDP lost", "expired", "kernel receive", "gateway control",
+            "assignment", "device admission", "peer closed", "packet send", "adapter closed",
+            "control limit", "packet delivery"};
+        const char* reason = "transport failure";
+        for (auto name : known)
+          if (name == error.what()) reason = name.data();
+        retire(reason);
       }
     }
     if (product && !registry::product_fresh(std::time(nullptr))) {
@@ -258,7 +270,7 @@ struct GatewaySlot {
 void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   const bool product = registry::direct(i);
   if (product != slot.product) {
-    slot.retire();
+    slot.retire("profile changed");
     slot.candidate.reset();
     device.pin.reset();
     registry::loaded[i].clear();
@@ -283,7 +295,7 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   if (!registry::permitted(i,id)) id.clear();
   if (id != registry::loaded[i]) {
     slot.candidate.reset();
-    slot.retire();
+    slot.retire("pin changed");
     device.pin.reset();
     if (!id.empty()) {
       device.pin.emplace(("pin-" + id + ".pem").c_str());
@@ -291,7 +303,7 @@ void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
     }
     registry::loaded[i] = id;
   }
-  if (slot.current && !authorized(*slot.current,i)) slot.retire();
+  if (slot.current && !authorized(*slot.current,i)) slot.retire("authorization expired");
   slot.enabled = device.pin && device.pin->current();
 }
 
@@ -412,7 +424,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent, unsigned 
           slot.registry_fault = true;
           slot.enabled = false;
           slot.candidate.reset();
-          slot.retire();
+          slot.retire("registry unavailable");
           devices[i].pin.reset();
           registry::loaded[i].clear();
         }
