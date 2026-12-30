@@ -2,10 +2,10 @@
 set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-version=3.5.10
+version=4.1.1
 name=openssl-$version.tar.gz
 archive="$project_dir/.deps/$name"
-checksum=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+checksum=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
 
 verify() {
   actual=$(openssl dgst -sha256 -r "$1" | cut -d ' ' -f 1)

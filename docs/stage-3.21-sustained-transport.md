@@ -91,10 +91,10 @@ The separate 95-second unpaced Linux amd64 container run delivered 52,153,311 re
 
 ## Protocol alternatives and paper
 
-The sibling worktree fortiswire-research-321 contains research/321/README.md and evaluate.py on research/stage-321-transports. Start with wolfSSL DTLS 1.3 interoperability since it can preserve the certificate model. Its standard record updates do not automatically renew a separate exported data channel. Measure a native library record path first. Noise needs an explicit identity and mobility design. QUIC DATAGRAM is worth testing for migration and congestion behavior. All three exchanged test data locally. None is a production replacement yet.
+The sibling worktree fortiswire-research-321 contains research/321/README.md and evaluate.py on research/stage-321-transports. The earlier isolated DTLS comparison has been retired. Its standard record updates do not automatically renew a separate exported data channel. Measure a native library record path first. Noise needs an explicit identity and mobility design. QUIC DATAGRAM is worth testing for migration and congestion behavior. All three exchanged test data locally. None is a production replacement yet.
 
 The [paper](../papers/FortisWire.pdf) now links [RFC 10032](https://www.rfc-editor.org/rfc/rfc10032.html) and retains the original draft revision for quoted material. The new lab results here are separate from the historical paper measurements.
 
 ## Managed follow-up
 
-See the [London managed path comparison](benchmarks/stage-321/managed.md) for the subsequent installed-driver tests, throughput, duplex losses and the separate wolfSSL comparison.
+See the [London managed path comparison](benchmarks/stage-321/managed.md) for the subsequent installed-driver tests, throughput, duplex losses and the separate reference library comparison.

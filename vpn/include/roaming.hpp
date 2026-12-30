@@ -3,6 +3,50 @@
 // created after fork. No address table or authorization state in the cookie.
 class RoamingCookie {
   std::array<unsigned char, 32> key_{};
+#ifdef FW_NATIVE_DTLS13
+  // The stateless ClientHello has a peer address but no parent listener
+  // until the callback accepts it. Only the current dispatcher owns the slot.
+  static inline thread_local RoamingCookie* dispatching=nullptr;
+  Endpoint::Handle pending_{nullptr,SSL_free};
+  int pending_fd_=-1;
+  // DTLS 1.3 uses BIO_recvmmsg. A byte-read callback cannot limit a
+  // batch. Only let the dispatcher consume the single inspected packet.
+  static BIO* limited_socket(int fd) {
+    static const auto method=[] {
+      std::unique_ptr<BIO_METHOD,decltype(&BIO_meth_free)> m(
+          BIO_meth_new(BIO_TYPE_FILTER|BIO_get_new_index(),"single hello"),BIO_meth_free);
+      require(m && BIO_meth_set_ctrl(m.get(),[](BIO* b,int cmd,long arg,void* p){
+        return BIO_ctrl(BIO_next(b),cmd,arg,p);
+      }) && BIO_meth_set_recvmmsg(m.get(),[](BIO* b,BIO_MSG* msg,size_t stride,size_t count,
+                                             uint64_t flags,size_t* done){
+        BIO_clear_retry_flags(b);
+        if (dispatching && BIO_get_data(b)) {
+          BIO_set_retry_read(b);
+          ERR_raise(ERR_LIB_BIO,BIO_R_NON_FATAL);
+          *done=0;
+          return 0;
+        }
+        if (dispatching) BIO_set_data(b,b);
+        const int ok=BIO_recvmmsg(BIO_next(b),msg,stride,dispatching?std::min(count,size_t{1}):count,flags,done);
+        BIO_copy_next_retry(b);
+        return ok;
+      }) && BIO_meth_set_sendmmsg(m.get(),[](BIO* b,BIO_MSG* msg,size_t stride,size_t count,
+                                             uint64_t flags,size_t* done){
+        BIO_clear_retry_flags(b);
+        const int ok=BIO_sendmmsg(BIO_next(b),msg,stride,count,flags,done);
+        BIO_copy_next_retry(b);
+        return ok;
+      }),"DTLS dispatch method");
+      return m;
+    }();
+    std::unique_ptr<BIO,decltype(&BIO_free)> filter(BIO_new(method.get()),BIO_free);
+    require(bool(filter),"DTLS filter");
+    BIO_set_init(filter.get(),1);
+    auto* socket=BIO_new_dgram(fd,BIO_NOCLOSE);
+    require(socket,"DTLS socket");
+    return BIO_push(filter.release(),socket);
+  }
+#endif
   using Tag = std::array<unsigned char, 32>;
 
   static uint64_t window() {
@@ -12,7 +56,19 @@ class RoamingCookie {
   static bool tag(SSL* ssl, uint64_t epoch, Tag& result) {
     auto* self = static_cast<RoamingCookie*>(SSL_get_app_data(ssl));
     sockaddr_storage storage{};
-    if (!self || BIO_dgram_get_peer(SSL_get_rbio(ssl), &storage) <= 0 ||
+#ifdef FW_NATIVE_DTLS13
+    if (dispatching) {
+      self=dispatching;
+      std::unique_ptr<BIO_ADDR,decltype(&BIO_ADDR_free)> addr(BIO_ADDR_new(),BIO_ADDR_free);
+      auto& source=reinterpret_cast<sockaddr_in&>(storage);
+      size_t length=sizeof source.sin_addr;
+      if (!self || !addr || !SSL_get_peer_addr(ssl,addr.get()) || BIO_ADDR_family(addr.get())!=AF_INET ||
+          !BIO_ADDR_rawaddress(addr.get(),&source.sin_addr,&length) || length!=sizeof source.sin_addr) return false;
+      source.sin_port=BIO_ADDR_rawport(addr.get());
+      source.sin_family=AF_INET;
+    } else
+#endif
+    if (!self || !SSL_get_rbio(ssl) || BIO_dgram_get_peer(SSL_get_rbio(ssl), &storage) <= 0 ||
         storage.ss_family != AF_INET) return false;
     auto& peer = reinterpret_cast<const sockaddr_in&>(storage);
     std::array<unsigned char, 14> input{};
@@ -56,6 +112,17 @@ class RoamingCookie {
   ~RoamingCookie() { OPENSSL_cleanse(key_.data(), key_.size()); }
 
   static void configure(SSL_CTX* ctx) {
+#ifdef FW_NATIVE_DTLS13
+    SSL_CTX_set_stateless_cookie_generate_cb(ctx,[](SSL* s,unsigned char* data,size_t* size){
+      unsigned n=0;
+      int ok=generate(s,data,&n);
+      *size=n;
+      return ok;
+    });
+    SSL_CTX_set_stateless_cookie_verify_cb(ctx,[](SSL* s,const unsigned char* data,size_t size){
+      return int(size==32 && verify(s,data,32));
+    });
+#endif
     SSL_CTX_set_cookie_generate_cb(ctx, generate);
     SSL_CTX_set_cookie_verify_cb(ctx, verify);
   }
@@ -64,12 +131,49 @@ class RoamingCookie {
     // Discard non-handshake traffic and oversized datagrams before SSL
     // allocation. This listener is the socket's only reader.
     unsigned char type{};
-    auto size_in = recv(socket.fd(), &type, 1, MSG_PEEK | MSG_TRUNC);
+    std::array<unsigned char,1501> peek{};
+    auto size_in = recv(socket.fd(),peek.data(),peek.size(),MSG_PEEK);
+    type=peek.front();
     if (size_in < 0) return {nullptr, SSL_free};
     if (type != 22 || size_in < 67 || size_in > 1500) {
       recv(socket.fd(), &type, 1, 0);
       return {nullptr, SSL_free};
     }
+#ifdef FW_NATIVE_DTLS13
+    if (keys.managed()) {
+      if (!pending_ || pending_fd_!=socket.fd()) {
+        Endpoint::Handle listener(keys.listener(),SSL_free);
+        require(listener && SSL_set_generic_value_uint(listener.get(),SSL_VALUE_DTLS_LISTENER_MAX_PENDING_CONNS,4) &&
+                SSL_set_generic_value_uint(listener.get(),SSL_VALUE_DTLS_LISTENER_PENDING_TIMEOUT,10000) &&
+                SSL_set_generic_value_uint(listener.get(),SSL_VALUE_DTLS_LISTENER_MAX_DGRAM_SIZE,1500),"DTLS limits");
+        BIO* bio=limited_socket(socket.fd());
+        require(bio,"listener BIO");
+        SSL_set_bio(listener.get(),bio,bio);
+        require(SSL_listen(listener.get()) && SSL_set_blocking_mode(listener.get(),0),"nonblocking listener");
+        pending_=std::move(listener);
+        pending_fd_=socket.fd();
+      }
+      BIO_set_data(SSL_get_rbio(pending_.get()),nullptr);
+      require(!dispatching,"nested DTLS listener");
+      dispatching=this;
+      Endpoint::Handle accepted(SSL_accept_connection(pending_.get(),SSL_ACCEPT_CONNECTION_NO_BLOCK),SSL_free);
+      dispatching=nullptr;
+
+      if (!accepted) return {nullptr,SSL_free};
+      pending_.reset();
+      std::unique_ptr<BIO_ADDR,decltype(&BIO_ADDR_free)> addr(BIO_ADDR_new(),BIO_ADDR_free);
+      sockaddr_in peer{};
+      size_t n=sizeof peer.sin_addr;
+      if (!addr || !SSL_get_peer_addr(accepted.get(),addr.get()) || BIO_ADDR_family(addr.get())!=AF_INET ||
+          !BIO_ADDR_rawaddress(addr.get(),&peer.sin_addr,&n) || n!=sizeof peer.sin_addr ||
+          peer.sin_addr.s_addr==local.sin_addr.s_addr) return {nullptr,SSL_free};
+      peer.sin_family=AF_INET;
+      peer.sin_port=BIO_ADDR_rawport(addr.get());
+      if (!peer.sin_port || connect(socket.fd(),reinterpret_cast<sockaddr*>(&peer),sizeof peer))
+        return {nullptr,SSL_free};
+      return accepted;
+    }
+#endif
     Endpoint::Handle ssl(keys.create(), SSL_free);
     std::unique_ptr<BIO_ADDR, decltype(&BIO_ADDR_free)> addr(BIO_ADDR_new(), BIO_ADDR_free);
     require(ssl && addr && SSL_set_app_data(ssl.get(), this), "cookie listener");

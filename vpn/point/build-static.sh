@@ -10,18 +10,18 @@ esac
 mkdir "$2"
 out=$(cd "$2" && pwd)
 cd "$(dirname "$0")/../.."
-test -f .deps/openssl-3.5.10.tar.gz
+test -f .deps/openssl-4.1.1.tar.gz
 sh scripts/fetch-openssl.sh
 aegis=$(sh scripts/fetch-aegis.sh)
 docker run --rm --network none --platform "$platform" --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH=1796083200 \
-  -v "$aegis:/aegis.tgz:ro" -v "$PWD/.deps/openssl-3.5.10.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
+  -v "$aegis:/aegis.tgz:ro" -v "$PWD/.deps/openssl-4.1.1.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
   "fortis-node-native-build:local-$1" sh -ec '
   cd /tmp
   mkdir aegis
   tar xzf /aegis.tgz -C aegis --strip-components=1
   tar xzf /ssl.tgz
-  cd openssl-3.5.10
+  cd openssl-4.1.1
   ./Configure no-shared no-module no-dso no-tests no-apps no-docs
   make -sj4 build_libs
   make -sj2 -C /vpn OUT=/tmp/b AEGIS_DIR=/tmp/aegis CPPFLAGS="-I$PWD/include" LDLIBS="-static -L$PWD -lssl -lcrypto" CXXFLAGS="-std=c++20 -O2 -pthread" fortis-link fortiswired

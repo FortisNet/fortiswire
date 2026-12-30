@@ -24,7 +24,7 @@ done
 python3 -B vpn/bench/compare_report.py < docs/benchmarks/worker/raw.csv > "$tmp/median.csv"
 cmp "$tmp/median.csv" docs/benchmarks/worker/median.csv
 for mode in test asan fuzz; do sh vpn/lab.sh "$mode"; done
-test -f .deps/openssl-3.5.10.tar.gz
+test -f .deps/openssl-4.1.1.tar.gz
 sh vpn/build-fortiswire.sh "$tmp/package"
 FW_BATCH_TEST=auto sh vpn/tests/fortiswire.sh "$tmp/package"
 sh vpn/point/pressure-test.sh "$tmp/package/fortis-link"

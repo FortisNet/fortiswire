@@ -5,7 +5,7 @@ test "$#" = 1 || { echo 'expected a new results directory' >&2; exit 2; }
 mkdir "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
-archive="$PWD/.deps/openssl-3.5.10.tar.gz"
+archive="$PWD/.deps/openssl-4.1.1.tar.gz"
 test -f "$archive" || { echo 'run sh scripts/fetch-openssl.sh first' >&2; exit 2; }
 sh scripts/fetch-openssl.sh
 tmp=$(mktemp -d)
@@ -24,7 +24,7 @@ docker run --rm "$@" --network none --cap-drop ALL --security-opt no-new-privile
   "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" sh -ec '
   cd /tmp
   tar xzf /ssl.tgz
-  cd openssl-3.5.10
+  cd openssl-4.1.1
   ./Configure no-shared no-module no-dso no-tests no-apps no-docs >&2
   make -sj6 build_libs >&2
   counts="100 1000 10000"

@@ -11,13 +11,13 @@ esac
 mkdir "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
-test -f .deps/openssl-3.5.10.tar.gz
+test -f .deps/openssl-4.1.1.tar.gz
 sh scripts/fetch-openssl.sh
 docker run --rm --network none --platform "$platform" --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH=1796083200 \
-  -v "$PWD/.deps/openssl-3.5.10.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
+  -v "$PWD/.deps/openssl-4.1.1.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
   "fortis-node-native-build:local-$arch" sh -ec '
-cd /tmp; tar xzf /ssl.tgz; cd openssl-3.5.10
+cd /tmp; tar xzf /ssl.tgz; cd openssl-4.1.1
 ./Configure no-shared no-module no-dso no-tests no-apps no-docs
 make -sj4 build_libs
 for mode in auto chacha; do

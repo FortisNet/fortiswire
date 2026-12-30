@@ -98,7 +98,7 @@ inline bool self_test() {
 inline void configure(SSL_CTX* ctx) {
   static const bool init = aegis_init() == 0 && self_test();
   require(init && index() >= 0 &&
-          SSL_CTX_add_custom_ext(ctx, extension, SSL_EXT_CLIENT_HELLO | SSL_EXT_TLS1_2_SERVER_HELLO,
+          SSL_CTX_add_custom_ext(ctx, extension, SSL_EXT_CLIENT_HELLO | SSL_EXT_TLS1_2_SERVER_HELLO | SSL_EXT_TLS1_3_ENCRYPTED_EXTENSIONS,
                                  add, nullptr, nullptr, parse, nullptr) == 1, "AEGIS lab extension");
 }
 
@@ -283,7 +283,12 @@ class Records {
     const auto context = fortiswire::offer(profile);
     if (tx_ || !ssl || !SSL_is_init_finished(ssl) || SSL_get_verify_result(ssl) != X509_V_OK ||
         !SSL_get0_peer_certificate(ssl) || !fortiswire::negotiated(ssl, profile) ||
-        !selected(ssl) || SSL_get_extms_support(ssl) != 1 || SSL_session_reused(ssl) ||
+        !selected(ssl) || SSL_session_reused(ssl) ||
+#ifdef FW_NATIVE_DTLS13
+        SSL_version(ssl) != DTLS1_3_VERSION ||
+#else
+        SSL_get_extms_support(ssl) != 1 ||
+#endif
         SSL_export_keying_material(ssl, reinterpret_cast<Byte*>(&keys_), sizeof keys_,
           label, sizeof(label)-1, reinterpret_cast<const Byte*>(context.data()), context.size(), 1) != 1)
       return false;

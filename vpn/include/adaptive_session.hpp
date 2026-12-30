@@ -25,7 +25,7 @@ inline int parse(SSL* ssl,unsigned,unsigned,const unsigned char* in,size_t n,X50
   return SSL_set_ex_data(ssl,index(),ssl);
 }
 inline void configure(SSL_CTX* ctx) {
-  if (index()<0 || SSL_CTX_add_custom_ext(ctx,0xff73,SSL_EXT_CLIENT_HELLO | SSL_EXT_TLS1_2_SERVER_HELLO,
+  if (index()<0 || SSL_CTX_add_custom_ext(ctx,0xff73,SSL_EXT_CLIENT_HELLO | SSL_EXT_TLS1_2_SERVER_HELLO | SSL_EXT_TLS1_3_ENCRYPTED_EXTENSIONS,
           add,nullptr,nullptr,parse,nullptr)!=1) throw std::runtime_error("session extension");
 }
 // Client scheduling hint only. The gateway verifies the entire signed proof.

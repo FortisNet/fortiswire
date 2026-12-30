@@ -24,7 +24,7 @@ def summarize(path, paced):
         versions = ['DTLSv1.2','DTLSv1.3']
         tls = [line.split(',') for line in lines if line.startswith('DTLS')]
         check_order([x[0] for x in tls],versions,6)
-        for field,unit in [(2,'handshake ms'),(3,'wolfSSL Mbps')]:
+        for field,unit in [(2,'handshake ms'),(3,'reference library Mbps')]:
             compare(unit,*[[float(x[field]) for x in tls if x[0]==v] for v in versions])
     rows,failed = path_report.parse(lines)
     modes = ['duplex'] if paced else ['down','up','duplex']

@@ -8,9 +8,14 @@ using namespace vpn::point;
 
 int main() {
   alarm(10);
-  Credentials keys("server", device_suites());
+#ifdef FW_NATIVE_DTLS13
+  constexpr auto profile=vpn::fortiswire::Profile::internet;
+#else
+  constexpr auto profile=vpn::fortiswire::Profile::supervised;
+#endif
+  Credentials keys("server", device_suites(),BufferMode::compact,profile);
   keys.configure_listener(RoamingCookie::configure);
-  Credentials client("client", device_suites());
+  Credentials client("client", device_suites(),BufferMode::compact,profile);
   Socket listener, original, other;
   auto local = listener.bind_local();
   sockaddr_in source = address("127.0.0.2", "1");
@@ -49,5 +54,25 @@ int main() {
   require(accepted != nullptr, "valid cookie denied");
   Endpoint server(keys, listener, true, std::move(accepted));
   require(!server.ready(), "cookie substituted for device authentication");
+#ifdef FW_NATIVE_DTLS13
+  for (int i=0;i<300 && !(server.ready() && endpoint.ready());++i) {
+    require(server.step() && endpoint.step(),"cookie promotion");
+    usleep(1000);
+  }
+  require(server.ready() && endpoint.ready() && server.authorized_peer(PeerCertificate("client.pem")) &&
+          endpoint.authorized_peer(PeerCertificate("server.pem")),"cookie to authenticated session");
+  std::array<unsigned char,16384> scratch{};
+  const std::array<unsigned char,8> control{2,1,1,0,0,0,0,1};
+  for (auto* from:{&endpoint,&server}) {
+    auto* to=from==&endpoint?&server:&endpoint;
+    require(from->write(control),"roaming control write");
+    bool delivered=false;
+    for (int tries=0;tries<100 && !delivered;++tries) {
+      delivered=std::ranges::equal(to->read(scratch),control);
+      if (!delivered) usleep(1000);
+    }
+    require(delivered,"roaming control delivery");
+  }
+#endif
   std::puts("DTLS cookies bound to address, port and slot, one datagram per dispatch");
 }

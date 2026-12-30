@@ -46,8 +46,17 @@ class Credentials {
               fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem",
               EVP_PKEY* supplied = nullptr, int factory = -1) : factory_(factory), policy_(suite), mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
-    require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
-                SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
+    int version=DTLS1_2_VERSION;
+#ifdef FW_NATIVE_DTLS13
+    if (managed()) {
+      version=DTLS1_3_VERSION;
+      require(ctx && SSL_CTX_set_ciphersuites(ctx,dtls13_name(suite))==1 &&
+              SSL_CTX_set1_groups_list(ctx,"X25519:P-256")==1 &&
+              SSL_CTX_set_num_tickets(ctx,0)==1,"DTLS 1.3 policy");
+    }
+#endif
+    require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, version) == 1 &&
+                SSL_CTX_set_max_proto_version(ctx, version) == 1 &&
                 SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
             "datagram suite");
     // OpenSSL accepts a list when only one entry is recognized. A dual-suite
@@ -81,7 +90,14 @@ class Credentials {
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
     verify_peers(ctx, role, ca, supplied);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
+#ifdef FW_NATIVE_DTLS13
+    if (managed()) SSL_CTX_clear_options(ctx,SSL_OP_NO_QUERY_MTU);
+#endif
   }
+#ifdef FW_NATIVE_DTLS13
+  bool managed() const { return profile_==fortiswire::Profile::internet || profile_==fortiswire::Profile::dual; }
+  SSL* listener() const { return SSL_new_listener(ctx_.get(),SSL_LISTENER_FLAG_SINGLE_THREAD|SSL_LISTENER_FLAG_ADDRESS_VALIDATION); }
+#endif
   int factory() const { return factory_; }
   fortiswire::Profile profile() const { return profile_; }
   Suite policy() const { return policy_; }
@@ -127,7 +143,9 @@ class Endpoint {
   friend class SegmentedIo;
   // Destroy SSL and its borrowing BIO before closing an adopted descriptor.
   std::optional<Socket> owned_;
+  [[maybe_unused]] bool from_listener_;
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
+  int fd_=-1; // Accepted DTLS 1.3 connections share their listener BIO.
   Lifetime lifetime_;
   Suite policy_;
   BufferMode mode_;
@@ -149,7 +167,7 @@ class Endpoint {
   using Handle = std::unique_ptr<SSL, decltype(&SSL_free)>;
   Endpoint(const Credentials& credentials, const Socket& socket, bool server,
            Handle listener = {nullptr, SSL_free})
-      : ssl_(listener ? std::move(listener) : Handle(credentials.create(), SSL_free)), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
+      : from_listener_(bool(listener)), ssl_(listener ? std::move(listener) : Handle(credentials.create(), SSL_free)), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
 #ifdef FW_AEGIS_LONDON
     // The disposable test client and server are bound to a single public endpoint.
     sockaddr_in london{};
@@ -164,10 +182,17 @@ class Endpoint {
     // Fail closed before sending a ClientHello on any externally routed socket.
     (void)Socket::from_local(socket.fd());
 #endif
+    fd_=socket.fd();
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
     require(ssl && getpeername(socket.fd(), reinterpret_cast<sockaddr*>(&addr), &len) == 0, "peer");
+#ifdef FW_NATIVE_DTLS13
+    if (server && credentials.managed() && from_listener_) {
+      require(SSL_set1_host(ssl,"client.test")==1,"managed peer name");
+      return;
+    }
+#endif
     // Preserve the verified ClientHello buffered by DTLSv1_listen.
     BIO* bio = SSL_get_rbio(ssl);
     const bool accepted = bio != nullptr;
@@ -215,7 +240,16 @@ class Endpoint {
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
     // OpenSSL can complete a handshake without ALPN when the peer omits it.
-    if (!fortiswire::negotiated(ssl_.get(), profile_) || !allows(policy_, SSL_get_cipher_name(ssl_.get()))) {
+    bool allowed=allows(policy_,SSL_get_cipher_name(ssl_.get()));
+#ifdef FW_NATIVE_DTLS13
+    if (profile_==fortiswire::Profile::internet || profile_==fortiswire::Profile::dual) {
+      const std::string_view cipher=SSL_get_cipher_name(ssl_.get());
+      allowed=SSL_version(ssl_.get())==DTLS1_3_VERSION && !SSL_session_reused(ssl_.get()) &&
+          (policy_==Suite::aes_preferred ? (cipher==dtls13_name(Suite::aes128) ||
+           cipher==dtls13_name(Suite::chacha)) : cipher==dtls13_name(policy_));
+    }
+#endif
+    if (!fortiswire::negotiated(ssl_.get(), profile_) || !allowed) {
       retired_ = true;
       return false;
     }
@@ -260,7 +294,7 @@ class Endpoint {
 #ifdef FW_KERNEL_GATEWAY
   bool bind_gateway(int control, bool allow_batch = false) {
     return ready() && records_ &&
-           records_->bind_gateway(control, SSL_get_fd(ssl_.get()), extended(), allow_batch);
+           records_->bind_gateway(control, fd_, extended(), allow_batch);
   }
   unsigned gateway_batch() const { return records_ ? records_->batch() : 0; }
   // Seal and send the first `slots` slots in one driver entry. Every
@@ -352,7 +386,7 @@ class Endpoint {
   int flush() {
     const unsigned queued = records_ ? records_->queued() : 0;
     if (!queued) return 0;
-    const int sent = records_->flush(SSL_get_fd(ssl_.get()));
+    const int sent = records_->flush(fd_);
     if (sent < 0) {
       retired_ = true;
       FW_COUNT(send_failed, 1);
@@ -404,7 +438,7 @@ class Endpoint {
 #ifdef FW_CLEAR_ERRORS_PER_RECORD
       ERR_clear_error();
 #endif
-      const auto outcome = records_->write(SSL_get_fd(ssl_.get()), plain);
+      const auto outcome = records_->write(fd_, plain);
       if (outcome == Sent::failed) { retired_ = true; return outcome; }
       --lifetime_.remaining;
       return outcome;
@@ -455,7 +489,7 @@ class Endpoint {
 #ifdef FW_CLEAR_ERRORS_PER_RECORD
       ERR_clear_error();
 #endif
-      const int fd = SSL_get_fd(ssl_.get());
+      const int fd = fd_;
       // Once the peer has sent an authenticated application record, its
       // handshake is complete. Avoid an extra syscall on every later packet.
       if (records_->received() || recv(fd, &first_, 1, MSG_PEEK) != 1 ||
@@ -563,7 +597,7 @@ struct Pair {
 
  private:
   static std::unique_ptr<Endpoint> take(Endpoint& ep, Socket& socket) {
-    require(ep.ready() && socket.fd() >= 0 && SSL_get_fd(ep.ssl_.get()) == socket.fd(), "endpoint ownership");
+    require(ep.ready() && socket.fd() >= 0 && ep.fd_ == socket.fd(), "endpoint ownership");
     auto result = std::make_unique<Endpoint>(std::move(ep));
     result->owned_.emplace(std::move(socket));
     return result;
