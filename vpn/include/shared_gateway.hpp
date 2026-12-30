@@ -101,6 +101,7 @@ struct GatewaySlot {
       ++events.handshakes;
       const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-candidate->observed_start).count();
       events.elapsed_ms+=ms;
+      if (current) transport_metrics.replacement(ms);
       constexpr std::array<int,5> bounds{50,100,250,500,1000};
       ++events.durations[std::lower_bound(bounds.begin(),bounds.end(),ms)-bounds.begin()];
     }
@@ -213,6 +214,7 @@ struct GatewaySlot {
       if (hello || (!cookie && select_peer(*d.udp, d.allowed))) {
         candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1, std::move(hello));
         candidate->product = product;
+        if (i!=31) ++transport_metrics.candidates;
         d.udp.reset();
         earliest = Time::now() + 250ms;
       }
@@ -227,13 +229,17 @@ struct GatewaySlot {
     }
     if (candidate && (f[3].revents || candidate->wake <= Time::now())) {
       try {
+        CandidateTimer timer;
         if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet, keys.factory())) {
           require(admitted(i) && authorized(*candidate,i), "revoked");
           if (product && !candidate->dual && d.internet) allocating = true;
           else install(channel, i);
         }
       } catch (const std::exception& error) {
-        if (i!=31) ++events.handshake_failures;
+        if (i!=31) {
+          ++events.handshake_failures;
+          ++transport_metrics.failures;
+        }
         std::fprintf(stderr, "Admission ended (%s)\n", error.what());
         candidate.reset();
         if (!current) tun.reset();

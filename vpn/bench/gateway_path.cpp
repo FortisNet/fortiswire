@@ -13,6 +13,9 @@
 #include "device_admission.hpp"
 #include "fixture.hpp"
 #include <sched.h>
+#ifdef FW_ISOLATED_HOST_LAB
+#include <grp.h>
+#endif
 #include <sys/resource.h>
 #include <thread>
 #include <vector>
@@ -85,6 +88,13 @@ int main(int argc, char** argv) {
     setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &buffer, sizeof buffer);
     setsockopt(fd, SOL_SOCKET, SO_SNDBUFFORCE, &buffer, sizeof buffer);
   }
+#ifdef FW_ISOLATED_HOST_LAB
+  // Dedicated Alpine test hosts only. The factory and socket buffers are
+  // ready. Drop all privileges before reading disposable credentials.
+  require(!setgroups(0, nullptr) && !setgid(1000) && !setuid(1000) &&
+          getuid() == 1000 && geteuid() == 1000, "drop lab privileges");
+  require(!setpriority(PRIO_PROCESS, 0, 15), "lower lab priority");
+#endif
   // The other slots of a shared dispatcher: one idle listener each.
   std::vector<Socket> listeners(slot_count);
   for (auto& socket : listeners) socket.bind_local();

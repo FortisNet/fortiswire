@@ -66,6 +66,16 @@ inline constexpr const char* name(Suite s) {
   }
   throw std::invalid_argument("unknown suite");
 }
+inline constexpr const char* dtls13_name(Suite s) {
+  switch (s) {
+    case Suite::aes128: return "TLS_AES_128_GCM_SHA256";
+    case Suite::aes256: return "TLS_AES_256_GCM_SHA384";
+    case Suite::chacha:
+    case Suite::automatic_chacha: return "TLS_CHACHA20_POLY1305_SHA256";
+    case Suite::aes_preferred: return "TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256";
+  }
+  throw std::invalid_argument("unknown DTLS 1.3 suite");
+}
 inline constexpr bool allows(Suite policy, std::string_view negotiated) {
   if (policy == Suite::aes_preferred)
     return negotiated == name(Suite::aes128) || negotiated == name(Suite::chacha);
@@ -73,6 +83,9 @@ inline constexpr bool allows(Suite policy, std::string_view negotiated) {
 }
 
 inline int print_cipher_info() {
+#ifdef FW_NATIVE_DTLS13
+  std::puts("managed_exit=DTLSv1.3 provider=OpenSSL");
+#endif
   const auto hw = detect_gcm_hardware();
   std::printf("source=%s aes=%s pclmul_or_pmull=%s local_dtls12_suites=%s\n", hw.source,
               hw.known ? (hw.aes ? "yes" : "no") : "unknown",

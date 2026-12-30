@@ -53,6 +53,7 @@ static void endpoint_outcomes() {
   require(pair.establish() && pair.server.data_suite() == experimental::data_cipher, "managed records");
   require(pair.server.bind_gateway(session.fd[1]), "fixture descriptor");
   path_counters = {};
+  transport_metrics = {};
   std::array<Byte, 1400> record{};
   record[0] = 1;
   const auto before = pair.server.writes_left();
@@ -70,6 +71,8 @@ static void endpoint_outcomes() {
   require(c.sequences == delivered + dropped && c.send_calls == c.sequences, "consumed sequences");
   require(c.records_sent == delivered && c.records_sent_bytes == delivered * record.size() &&
           c.send_dropped == dropped && !c.send_failed, "delivered and dropped records");
+  require(transport_metrics.sent == delivered && transport_metrics.dropped == dropped &&
+          transport_metrics.tx_bytes == delivered * record.size(), "operator transport counters");
   require(session.drain(record.size()) == delivered, "datagrams on the descriptor");
   // Refill, then try a control message. It may not be silently lost.
   while (pair.server.send(record) == Sent::delivered) {}

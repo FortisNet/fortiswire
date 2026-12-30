@@ -455,8 +455,8 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
           case Event::ready:
             if (supervisor.mobile) {
               const auto suite = ep.data_suite();
-              if (suite == name(Suite::aes128)) supervisor.notify('A');
-              else if (suite == name(Suite::chacha)) supervisor.notify('C');
+              if (suite == name(Suite::aes128) || suite == dtls13_name(Suite::aes128)) supervisor.notify('A');
+              else if (suite == name(Suite::chacha) || suite == dtls13_name(Suite::chacha)) supervisor.notify('C');
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON) || defined(FW_AEGIS_MANAGED)
 #ifdef FW_AEGIS_MANAGED
               else if (suite == experimental::data_cipher) supervisor.notify('K');

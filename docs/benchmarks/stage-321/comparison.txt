@@ -1,0 +1,7 @@
+ 0 0 0 0 0 0 0 0 2 2 2 2 2 0 0 0 0 2 2 2 2 2 2 1 3826
+width=64 bytes=32 kernel=32 differential pass
+width=1024 bytes=208 kernel=208 differential pass
+width=4096 bytes=784 kernel=784 differential pass
+width=8192 bytes=1552 kernel=1552 differential pass
+seconds=6.000 direction=up size=1400 records=3282951 Mbps=6128.169 switches=6 pending=0 renew_ms_p50=2.348 p95=3.084 p99=3.084 worst_gap_ms=0.944 min_remaining=523072 cpu_s=6.008 window=64
+seconds=6.000 direction=up size=1400 records=3281794 Mbps=6126.008 switches=6 pending=0 renew_ms_p50=2.101 p95=3.214 p99=3.214 worst_gap_ms=1.639 min_remaining=523047 cpu_s=6.008 window=8192

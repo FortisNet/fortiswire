@@ -95,6 +95,9 @@ static void renewal_reserve_policy() {
   // One quiet second keeps the earlier rate. Two release it.
   require(fast.update(start + 2s, 88028) == needed && fast.update(start + 3s, 88028) == fixed, "rate decay");
   // The request is capped, so the client can still use half of every key.
+  RenewalReserve spike(start, 3000ms);
+  require(spike.update(start + 99ms, 99000) == fixed &&
+          spike.update(start + 100ms, 100000) == budget/2, "fast first burst");
   RenewalReserve extreme(start, 60000ms);
   require(extreme.update(start + 1s, 500000) == budget / 2, "reserve cap");
 }

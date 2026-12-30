@@ -5,7 +5,7 @@ test "$#" = 1 || { echo 'expected a new output directory' >&2; exit 2; }
 mkdir "$1"
 out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
-archive="$PWD/.deps/openssl-3.5.10.tar.gz"
+archive="$PWD/.deps/openssl-4.1.1.tar.gz"
 test -f "$archive" || { echo 'run sh scripts/fetch-openssl.sh first' >&2; exit 2; }
 sh scripts/fetch-openssl.sh
 stage=$(mktemp -d)
@@ -19,7 +19,7 @@ docker run --rm -e SOURCE_DATE_EPOCH=1796083200 --network none --cap-drop ALL --
   "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" sh -ec '
   cd /tmp
   tar xzf /ssl.tgz
-  cd openssl-3.5.10
+  cd openssl-4.1.1
   ./Configure no-shared no-module no-dso no-tests no-apps no-docs
   make -sj6 build_libs
   make -s -C /lab AEGIS_DIR=/aegis OUT=/tmp/b CPPFLAGS="-ffunction-sections -fdata-sections -I$PWD/include" LDLIBS="-Wl,--gc-sections -L$PWD -lssl -lcrypto" fortiswire fortis-link fortiswired

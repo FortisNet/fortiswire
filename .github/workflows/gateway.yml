@@ -25,14 +25,14 @@ jobs:
           sh scripts/fetch-openssl.sh
           mkdir -p build/aegis build/openssl build/package
           tar -xzf "$(sh scripts/fetch-aegis.sh)" -C build/aegis --strip-components=1
-          tar -xzf .deps/openssl-3.5.10.tar.gz -C build/openssl --strip-components=1
+          tar -xzf .deps/openssl-4.1.1.tar.gz -C build/openssl --strip-components=1
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           (cd build/openssl && ./Configure no-shared no-module no-dso no-tests no-apps no-docs && make -sj4 build_libs)
           cmake -S fortisauth/device -B build/device -DCMAKE_BUILD_TYPE=Release
           cmake --build build/device -j3
           ctest --test-dir build/device --output-on-failure
           make -C vpn -j3 FORTISAUTH_DIR="$PWD/fortisauth" FORTISAUTH_DEVICE_LIB="$PWD/build/device/libfortisauth_device.a" AEGIS_DIR="$PWD/build/aegis" CPPFLAGS="-I$PWD/build/openssl/include" \
-            LDLIBS="-static -L$PWD/build/openssl -lssl -lcrypto" fortiswired fortis-link
+            LDLIBS="-static -L$PWD/build/openssl -lssl -lcrypto" fortiswired fortis-link check-native
           for binary in fortiswired fortis-link; do
             strip -o build/package/$binary vpn/build/$binary
             if readelf -l build/package/$binary | grep INTERP; then exit 1; fi

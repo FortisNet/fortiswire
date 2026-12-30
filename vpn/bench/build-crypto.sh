@@ -10,18 +10,18 @@ esac
 mkdir "$2"
 out=$(cd "$2" && pwd)
 cd "$(dirname "$0")/../.."
-test -s .deps/openssl-3.5.10.tar.gz
+test -s .deps/openssl-4.1.1.tar.gz
 sh scripts/fetch-openssl.sh
 docker run --rm --network none --platform "$platform" --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" -e SOURCE_DATE_EPOCH=1796083200 \
-  -v "$PWD/.deps/openssl-3.5.10.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
+  -v "$PWD/.deps/openssl-4.1.1.tar.gz:/ssl.tgz:ro" -v "$PWD/vpn:/vpn:ro" -v "$out:/out" \
   "fortis-node-native-build:local-$1" sh -ec '
   cd /tmp
   tar xzf /ssl.tgz
-  cd openssl-3.5.10
+  cd openssl-4.1.1
   ./Configure no-shared no-module no-dso no-tests no-apps no-docs
   make -sj4 build_libs
-  g++ -std=c++20 -O3 -Wall -Wextra -Werror -static -pthread -I/vpn/include -Iinclude \
+  g++ -std=c++20 -O3 -Wall -Wextra -Werror -DOPENSSL_API_COMPAT=30500 -static -pthread -I/vpn/include -Iinclude \
     /vpn/bench/crypto.cpp libcrypto.a -o /tmp/crypto
   strip -o /out/crypto /tmp/crypto
   cp LICENSE.txt /out/OpenSSL-LICENSE.txt

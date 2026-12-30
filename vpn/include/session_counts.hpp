@@ -4,6 +4,8 @@
 struct SessionCounts {
   long long observed{std::time(nullptr)};
   SessionEvents totals{};
+  std::array<unsigned long long,25> transport{};
+  long long minimum_left{-1};
   PolicyOutcomes drops{};
   long long lag{-1};
   long long worker{},cpu{-1},peak_kib{-1},handshake_ms{-1};
@@ -15,6 +17,8 @@ struct SessionCounts {
   void observe(const GatewaySlot& slot) {
     if (slot.candidate) ++pending;
     if (!slot.current) return;
+    auto remaining = static_cast<long long>(slot.current->ep.writes_left());
+    if (minimum_left < 0 || minimum_left > remaining) minimum_left = remaining;
     if (!slot.current->product) { ++dedicated; return; }
     auto tier=registry::leases.tier(slot.current->admission.product_id);
     if (tier=='p') ++paid;
@@ -36,6 +40,7 @@ struct SessionReporter {
     if (sockets[1]<0) return;
     SessionCounts counts;
     counts.totals=events;
+    counts.transport=transport_metrics.snapshot();
     counts.drops=outcomes;
     if (registry::leases.issued>0 && registry::leases.issued<=counts.observed)
       counts.lag=counts.observed-registry::leases.issued;
@@ -65,6 +70,29 @@ struct SessionReporter {
     if (sockets[0]<0 || recv(sockets[0],&c,sizeof(c),MSG_TRUNC|MSG_DONTWAIT)!=sizeof(c) || !c.bounded(n)) return;
     const auto now=std::time(nullptr);
     if (c.observed<=now-15 || c.observed>now) return;
+    // Keep the legacy file byte-for-byte compatible. Telemetry failures
+    // must never block admission, change lease state or stop forwarding.
+    if (c.minimum_left >= -1 && c.minimum_left <= 1048576) {
+      char line[768];
+      int pos=std::snprintf(line,sizeof(line),"%lld %lld %lld",c.observed,c.worker,c.minimum_left);
+      for (auto counter:c.transport) {
+        if (pos<=0 || size_t(pos)>=sizeof(line)) break;
+        int added=std::snprintf(line+pos,sizeof(line)-pos," %llu",counter);
+        if (added<0) { pos=-1; break; }
+        pos+=added;
+      }
+      if (pos>0 && size_t(pos)<sizeof(line)) {
+        line[pos++]='\n';
+        constexpr auto temp=".transport-counts.tmp";
+        (void)unlink(temp);
+        int output=open(temp,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+        if (output>=0) {
+          bool complete=write(output,line,size_t(pos))==pos;
+          close(output);
+          if (!complete || rename(temp,"transport-counts.v1")) (void)unlink(temp);
+        }
+      }
+    }
     // Do not use the signed registry writer or its lock for transient stats.
     char data[640];
     const auto& e=c.totals;

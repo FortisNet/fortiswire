@@ -9,14 +9,14 @@ Both implementations of FortisWire (https://vpn.fortisnet.io) outperformed nativ
 
 Both paths also used less CPU. The app used 20.2 percent fewer busy cores than WireGuard and the kernel used 37.6 percent fewer. WireGuard had the smallest drop in available guest memory.
 
-FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L (https://www.ietf.org/archive/id/draft-irtf-cfrg-aegis-aead-15.html) when eligible peers negotiate it.
+FortisWire is a virtual private network (VPN) protocol. FortisNet Node OS includes its driver by default in the x86-64 kernel. The driver protects one IPv4 UDP packet per record on a restricted local link. The app can share one tag across four queued packets. Both use certificate authentication, time-limited routes and, by default, AEGIS-128L (https://www.rfc-editor.org/rfc/rfc10032.html) when eligible peers negotiate it.
 
 In separate LinuxKit burst tests, the app delivered 2.03 to 3.87 times the median throughput of WireGuard. At 100 megabits per second it used an estimated 67.6 percent less CPU time for the same data. Allowing four packets per tag raised throughput by 20.8 percent in a controlled comparison (geometric mean across four trial blocks).
 
 The reported rates are medians of three local trials per workload. They do not predict internet speeds.
 
 Comments
-27 pages, 7 figures, 17 tables. Project page: https://vpn.fortisnet.io
+28 pages, 8 figures, 19 tables. Project page: https://vpn.fortisnet.io
 
 Suggested primary category
 cs.NI (Networking and Internet Architecture)

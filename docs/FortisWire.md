@@ -1,5 +1,7 @@
 # FortisWire v1
 
+The managed transport now requires [DTLS 1.3 on both peers](benchmarks/native-dtls13/README.md). Earlier DTLS 1.2 measurements describe previous builds.
+
 [Agent guide](FortisWire-agent-guide.md) · [Code map](FortisWire-agent-guide.md#2-pick-the-data-path) · [Verification and troubleshooting](FortisWire-agent-guide.md#5-verify-the-change)
 
 FortisWire carries authenticated IP traffic over UDP. FortisNet Node OS includes a [built-in kernel driver](https://github.com/FortisNet/fortiswire/tree/main/kernel) by default in new x86-64 builds. It supports single-packet AEGIS-128L records for restricted IPv4 UDP links. The standalone worker supports adaptive aggregation. The managed internet gateway uses a userspace TUN interface.

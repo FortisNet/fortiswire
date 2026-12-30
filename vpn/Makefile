@@ -71,6 +71,22 @@ fortiswire: $(OUT)/fortiswire
 # Supervised fixed-route sessions prefer AEGIS on capable machines. The
 # managed exit and shared listener have different record and routing APIs.
 ifneq ($(AEGIS_DIR),)
+# Only managed internet exits use the 1.3 listener. Other test profiles
+# retain their original protocol. OPENSSL_API_COMPAT preserves X.509 helpers.
+NATIVE := $(OUT)/fortis-link $(OUT)/fortiswired $(OUT)/native13 $(OUT)/native-roaming
+ifneq ($(AGENT_LOOPBACK),1)
+NATIVE += $(OUT)/fortiswire-agent
+endif
+$(NATIVE): override CPPFLAGS += -Iinclude -DFW_NATIVE_DTLS13 -DOPENSSL_API_COMPAT=30500
+$(OUT)/native13 $(OUT)/native-roaming: override CPPFLAGS += -DFW_AEGIS_MANAGED -I$(AEGIS_DIR)/src/include
+$(OUT)/native13 $(OUT)/native-roaming: override LDLIBS += $(OUT)/libaegis.a
+$(OUT)/native13 $(OUT)/native-roaming: $(OUT)/libaegis.a
+$(OUT)/native-roaming: tests/roaming.cpp $(HEADERS) | $(OUT)
+	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+.PHONY: check-native
+check-native: $(OUT)/native13 $(OUT)/native-roaming
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; cd "$$tmp"; \
+	  sh "$(abspath tests/credentials.sh)"; "$(abspath $(OUT))/native13"; "$(abspath $(OUT))/native-roaming"
 AEGIS_SRC := $(wildcard $(AEGIS_DIR)/src/aegis*/*.c $(AEGIS_DIR)/src/common/*.c)
 $(OUT)/libaegis.a: $(AEGIS_SRC) $(wildcard $(AEGIS_DIR)/src/*/*.h) | $(OUT)
 	mkdir -p $(OUT)/aegis-objects
