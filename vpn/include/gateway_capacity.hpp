@@ -73,7 +73,8 @@ Profile running() {
 void admit(Profile p, unsigned slot) {
   if (p.is_monitor(slot)) return;  // still subject to normal authorization
   auto policy = read_policy(p);
-  require(!policy.drain && policy.available(p, usage(p).clients), "gateway at capacity");
+  const auto target = capacity::constrained(policy.target(p), capacity::current_pressure());
+  require(usage(p).clients < target, "gateway at capacity");
 }
 
 int command(int argc, char** argv) {
@@ -111,6 +112,9 @@ int command(int argc, char** argv) {
   } else if (change) {
     policy.drain = op == "drain";
   }
+  const auto pressure = capacity::current_pressure();
+  if (resize && policy.limit > before.limit)
+    require(pressure == capacity::Pressure::normal, "automatic expansion paused by memory pressure");
   auto used = usage(p);
   if (policy.limit != before.limit || policy.drain != before.drain) {
     require(++policy.revision != 0, "capacity revision exhausted");
@@ -118,8 +122,8 @@ int command(int argc, char** argv) {
     syslog(LOG_NOTICE, "VPN capacity revision %llu limit %u -> %u drain %d -> %d",
            (unsigned long long)policy.revision, before.limit, policy.limit, before.drain, policy.drain);
   }
-  const unsigned target = policy.target(p);
-  const unsigned available = policy.available(p, used.clients);
+  const unsigned target = capacity::constrained(policy.target(p), pressure);
+  const unsigned available = target > used.clients ? target - used.clients : 0;
   if (op == "available") {
     // Machine-readable input for the local health receipt, without a JSON parser.
     std::cout << available << '\n';
@@ -130,7 +134,7 @@ int command(int argc, char** argv) {
             << ",\"monitorConnected\":" << used.monitoring << ",\"drain\":" << policy.drain
             << ",\"clientTarget\":" << target << ",\"connected\":" << used.clients
             << ",\"available\":" << available
-            << ",\"draining\":" << policy.draining(p, used.clients)
+            << ",\"draining\":" << (used.clients > target ? used.clients - target : 0)
             << ",\"revision\":" << policy.revision << "}\n";
   return 0;
 }

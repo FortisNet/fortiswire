@@ -193,7 +193,10 @@ std::string verified_body(const std::string& packet, std::string pk, long long n
 // The CLI can lower the ceiling or drain the gateway without killing peers.
 unsigned app_budget(const std::string& raw) {
   const vpn::point::capacity::Profile profile{app_channels,true};
-  const auto target = vpn::point::capacity::parse(profile,raw).target(profile);
+  // The issuer applies its paid reserve to this smaller pool before
+  // opening a free window. Existing leases stay in the signed snapshot.
+  const auto target = capacity::constrained(capacity::parse(profile,raw).target(profile),
+                                            capacity::current_pressure());
   return target > dedicated_slots ? target-dedicated_slots : 0;
 }
 template<class CheckPool>
