@@ -4,6 +4,21 @@
 using namespace vpn::point::capacity;
 
 int main() {
+  assert(classify("normal", 70, 91) == Pressure::moderate);
+  assert(classify("high", 70, 91) == Pressure::high);
+  assert(classify("normal", -1, 10) == Pressure::critical);
+  assert(classify("normal", 70, 90) == Pressure::normal);
+  assert(classify("critical", 70, 91) == Pressure::critical);
+  assert(classify("normal", 90, 80) == Pressure::critical);
+  assert(classify("?", 90, 90) == Pressure::critical);
+  assert(classify("high", 90, 90) == Pressure::high);
+  assert(classify("critical", 90, 90) == Pressure::critical);
+  for (unsigned n = 0; n <= 256; ++n) {
+    assert(constrained(n, Pressure::critical) == 0);
+    assert(constrained(n, Pressure::high) == n / 2);
+    assert(constrained(n, Pressure::moderate) == 3 * n / 4);
+    assert(constrained(n, Pressure::normal) == n);
+  }
   for (unsigned n=1; n<=300; ++n)
     assert(automatic(n) == (n >= 32 && n <= 256 && n % 16 == 0));
   assert(parse({256,true},"").limit == 64);

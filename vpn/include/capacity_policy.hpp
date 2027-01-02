@@ -1,4 +1,5 @@
 #pragma once
+#include "memory_gate.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <sstream>

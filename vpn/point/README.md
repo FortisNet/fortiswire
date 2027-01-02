@@ -2,6 +2,12 @@
 
 Use this lab to test connecting and disconnecting from Flutter with real certificate checks and encrypted TCP and UDP. Two Linux network namespaces run on **one Docker host**. The desktop controls the test client. Its traffic never enters this tunnel.
 
+### Node OS memory pressure
+
+The managed broker reads `/run/fortis-memory/level` on capacity checks and grant acknowledgements. After reserving the monitor, normal, moderate, high and critical allow 100%, 75%, 50% and 0% of the client target, rounded down. The pressure limit affects new admissions and reported availability. Connected peers remain in place. Automatic increases pause until normal. An operator drain always wins.
+
+Node OS writes the level and monotonic seconds every five seconds. Stale normal readings become moderate after 20 seconds. Higher restrictions remain in place. An unreadable or absent file retains standalone operation. Inspect `fortis memory status` alongside `fortis vpn status`. See `vpn/tests/capacity.cpp` for the arithmetic and the Node OS guide `docs/adaptive-memory.md` for sizing, thresholds and recovery.
+
 [Point worker memory, latency and cipher measurements](../../docs/benchmarks/point/memory.md)
 
 ## Managed gateway qualification
